@@ -51,7 +51,11 @@ def youtube(client):
     cfg = client.get('installed', client)
     if not cfg.get('client_id') or not cfg.get('client_secret'):
         raise ValueError('Выберите JSON клиента Google для телевизоров и устройств с ограниченным вводом.')
-    credentials = OAuthCredentials(cfg['client_id'],cfg['client_secret'])
+    import requests
+    from functools import partial
+    session=requests.Session()
+    session.request=partial(session.request,timeout=30)
+    credentials = OAuthCredentials(cfg['client_id'],cfg['client_secret'],session=session)
     code = credentials.get_code()
     url = 'https://www.google.com/device?user_code=' + quote(code['user_code'])
     state['google'] = url
@@ -125,6 +129,12 @@ def channel_info(api, access_token):
     raise ChannelError(message)
 
 
+def csv_rows():
+    import csv
+    with open('report.csv',encoding='utf-8-sig',newline='') as f:
+        return list(csv.DictReader(f,delimiter=';'))
+
+
 def work(action, data):
     global groups
     try:
@@ -161,9 +171,7 @@ def work(action, data):
                          title=groups[0][0] if len(groups)==1 else f'Плейлистов: {len(groups)}')
             log('Ищу музыкальные видео на YouTube…' if action=='videos' else 'Ищу песни в YouTube Music…')
             limited = transfer.run(api,groups,False,log,retry=action=='retry',videos=action=='videos')
-            import csv
-            with open('report.csv',encoding='utf-8-sig',newline='') as f:
-                rows=list(csv.DictReader(f,delimiter=';'))
+            rows=csv_rows()
             clips=[row for row in rows if row['Поиск']=='Видео YouTube']
             hits=sum(row['Поиск']=='Найдено' for row in rows)+len(clips)
             repeats=sum(row['Поиск']=='Повтор' for row in rows)
@@ -181,11 +189,18 @@ def work(action, data):
             if info.get('channelId'):
                 identity += ' (' + info['channelId'] + ')'
             pause(f'Канал YouTube Music — {identity}. Перенести треки в приватные плейлисты? Всего позиций: {state["hits"]}.')
-            state.update(links=[],percent=0,stage='write')
+            state.update(links=[],absent=[],percent=0,stage='write')
             writer=Writer(api,access_token,log,info.get('channelId'))
             transfer.run(writer,groups,True,log,account=account,
                          preserve_report=True)
-            state.update(stage='done',ready=False,percent=100,message='Готово. Откройте плейлисты ниже.' if state['links'] else 'Совпадений нет. Проверьте отчёт.')
+            if writer.verified+len(writer.absent)!=state['hits']:
+                raise WriteError('Количество треков изменилось. Повторно откройте сохранённый список для сверки.')
+            if writer.absent:
+                lookup={r['YouTube Music'].split('=')[-1]:r['Исполнитель']+' — '+r['Трек']
+                        for r in csv_rows() if r.get('YouTube Music')}
+                state['absent']=[[lookup.get(v,v),v] for _,v in writer.absent]
+                raise WriteError(f'По данным YouTube подтверждено {writer.verified} из {state["hits"]}. Не подтверждено: {len(writer.absent)}. Проверьте список ниже. При повторном переносе уже добавленные позиции будут пропущены.')
+            state.update(stage='done',ready=False,percent=100,message=f'YouTube подтвердил наличие всех треков: {writer.verified} из {state["hits"]}.')
     except Cancelled:
         state.update(stage='review' if state['ready'] else 'start',message='Остановлено. Уже добавленные песни сохранены.')
     except Exception as exc:
@@ -278,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
                     if not cfg.get('client_id') or not cfg.get('client_secret'):
                         return self.send_error(400)
                 if action!='apply':
-                    state.update(ready=False,report=False,links=[],hits=0)
+                    state.update(ready=False,report=False,links=[],absent=[],hits=0)
                 state['stage']='auth' if action in ('apply','videos') else 'source'
                 stop.clear()
                 state.update(busy=True,error=False,percent=0,message='Подключаюсь…')

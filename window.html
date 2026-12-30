@@ -23,7 +23,7 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 #clips{max-height:140px;overflow:auto}#clips a{display:block;padding:5px 0}#videoInfo{margin:10px 0}#videoInfo p{margin:8px 0}
 </style>
 <main>
-<header><strong><span>♫</span>Playlist Move</strong><div class="toggles"><button id="music" aria-pressed="true">♫ Музыка вкл.</button><button id="sound" aria-pressed="true">Эффекты вкл.</button></div></header>
+<header><strong><span>♫</span>Playlist Move 2.6</strong><div class="toggles"><button id="music" aria-pressed="true">♫ Музыка вкл.</button><button id="sound" aria-pressed="true">Эффекты вкл.</button></div></header>
 <nav><div>01 Музыка</div><div>02 Проверка</div><div>03 Google</div><div>04 Перенос</div></nav>
 <article>
 <aside><b>DJ ВАДИМ</b><p id="joke">Чемодан не нужен. Берём только треки.</p><div class="portrait"><img src="dj.png" alt="Вадим в наушниках"><button id="nose" title="Пип-пип!" aria-label="Посигналить носом"></button></div></aside>
@@ -46,6 +46,7 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 <div class="row"><button id="stop">Остановить</button></div>
 </div>
 <div hidden id="review">
+<details id="missingWrite" hidden><summary>Не подтверждены в плейлисте</summary><div id="writeList" style="max-height:190px;overflow:auto"></div></details>
 <strong id="name"></strong>
 <div class="stats"><div><b id="hits"></b>К переносу</div><div><b id="missing"></b>Пропуски</div><div><b id="repeats"></b>Повторы</div></div>
 <small>Сверьте первые совпадения. Версии песен могут отличаться. Пропуски и повторы не добавятся.</small>
@@ -61,7 +62,7 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 <label for="client">Файл клиента Google (.json)</label><input id="client" type="file" accept=".json">
 <small>Вы даёте приложению право управлять YouTube. Секрет клиента используется локально. Никому не отправляйте файл.</small>
 <div class="row"><button class="go" id="apply" disabled>Войти в Google →</button><button id="back">К трекам</button></div></div>
-<div id="done" hidden><p>Плейлисты приватные. Проверьте результат в YouTube Music.</p><button id="again">Ещё один плейлист</button></div>
+<div id="done" hidden><p>Проверен состав приватных плейлистов на YouTube. Доступность отдельных записей в YouTube Music может отличаться.</p><button id="again">Ещё один плейлист</button></div>
 </section></article>
 <footer>Spotify → YouTube Music · Оставьте окно открытым до конца переноса</footer>
 </main>
@@ -134,7 +135,7 @@ function render(s){
  document.querySelectorAll('nav div').forEach((d,j)=>d.className=j<=i?'on':'')
  $('title').textContent=title;$('joke').textContent=joke
  show(s.busy?'working':st)
- $('msg').hidden=!!s.wait||!(s.busy||s.error||s.message.startsWith('Остановлено')||st==='review'&&!s.hits)
+ $('msg').hidden=!!s.wait||!(s.busy||s.error||st==='done'||s.message.startsWith('Остановлено')||st==='review'&&!s.hits)
  $('msg').textContent=s.message;$('msg').className=s.error?'err':''
  $('resume').hidden=!s.saved
  $('bar').hidden=!!s.wait
@@ -145,6 +146,11 @@ function render(s){
  $('next').textContent=st==='confirm'?'Да, перенести в этот канал':st==='auth'?'Я подтвердил вход':'Список открыт, продолжить'
  $('stop').textContent=st==='confirm'?'Отмена':'Остановить'
  if(st==='review'){
+ const absent=s.absent||[]
+ $('missingWrite').hidden=!absent.length
+ if($('writeList').dataset.rev!==JSON.stringify(absent)){
+ $('writeList').dataset.rev=JSON.stringify(absent)
+ $('writeList').replaceChildren(...absent.map(([name,vid])=>{const a=document.createElement('a');a.textContent=name;a.href='https://music.youtube.com/watch?v='+encodeURIComponent(vid);a.target='_blank';a.rel='noreferrer';a.style.display='block';return a}))}
  $('name').textContent=s.title+' · '+s.total
  for(const k of ['hits','missing','repeats'])$(k).textContent=s[k]
  $('approve').disabled=!s.ready

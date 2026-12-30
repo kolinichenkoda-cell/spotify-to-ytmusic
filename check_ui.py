@@ -20,7 +20,16 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
    return Mock(status_code=200,json=lambda:{'items':[{'id':'UCtest','snippet':{'title':'Test Channel','customUrl':'@test'}}]})
   return original(url,**kwargs)
  requests.get=fake_get
- requests.request=Mock(return_value=Mock(status_code=200,json=lambda:{'id':'test','status':{'privacyStatus':'private'}}))
+ posted=['valid','new','abcdefghijk']
+ def data_api(method,url,**kwargs):
+  if method=='POST':
+   result={'id':'test','status':{'privacyStatus':'private'}}
+  elif url.endswith('/playlistItems'):
+   result={'items':[{'snippet':{'resourceId':{'videoId':v}}} for v in posted]}
+  else:
+   result={'items':[{'status':{'privacyStatus':'private'},'snippet':{'channelId':'UCtest'}}]}
+  return Mock(status_code=200,json=lambda:result)
+ requests.request=Mock(side_effect=data_api)
  file=io.BytesIO()
  with zipfile.ZipFile(file,'w') as z:z.writestr('YourLibrary.json',json.dumps({'tracks':[{'track':'Test','artist':'Singer'},{'track':'More - Remastered 2011','artist':'Singer'},{'track':'Video','artist':'Singer'}]}))
  browser=p.chromium.launch(executable_path='/usr/bin/chromium')
@@ -94,10 +103,26 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.locator('#next').dblclick()
  page.locator('#links a').wait_for()
  api.add_playlist_items.assert_called_once_with('test',['valid','new','abcdefghijk'])
- requests.request.assert_called_once()
+ page.wait_for_function("state.stage==='done' && !state.busy")
+ assert '3 из 3' in page.inner_text('#msg')
+ assert requests.request.call_count==3
  api.create_playlist.assert_not_called()
  page.click('#again')
  assert page.is_visible('#scan')
+ posted.pop()
+ page.click('#resume')
+ page.wait_for_function("state.stage==='review' && !state.busy")
+ page.click('#approve')
+ page.locator('#client').set_input_files(dict(name='client.json',mimeType='application/json',buffer=b'{"installed":{"client_id":"xyz.apps.googleusercontent.com","client_secret":"fake"}}'))
+ page.click('#apply')
+ page.locator('#next').wait_for()
+ page.click('#next')
+ page.wait_for_function("state.stage==='review' && state.error && !state.busy",timeout=14000)
+ assert '2 из 3' in page.inner_text('#msg')
+ page.click('#missingWrite summary')
+ assert page.locator('#writeList a').count()==1
+ api.add_playlist_items.assert_called_with('test',['abcdefghijk'])
+ assert sum(call.args[0]=='POST' for call in requests.request.call_args_list)==1
  assert not errors,errors
  print('GUI smoke passed')
  browser.close()

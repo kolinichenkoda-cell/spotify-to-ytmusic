@@ -125,26 +125,35 @@ def connect(write):
     return YTMusic('oauth.json', oauth_credentials=OAuthCredentials(*creds))
 
 def upload(api, db, key, name, ids, log=print):
+    from writer import Writer
+    expected=list(ids)
     row = db.execute('SELECT pid FROM lists WHERE k=?', (key,)).fetchone()
     if row:
         pid = row[0]
-        existing = {x.get('videoId') for x in api.get_playlist(pid, limit=None)['tracks']}
-        ids = [v for v in ids if v not in existing]
     else:
-        pid = api.create_playlist(name[:140], 'Spotify', privacy_status='PRIVATE')
+        if isinstance(api, Writer):
+            pid = api.recover_or_create(db,key,name[:140])
+        else:
+            pid = api.create_playlist(name[:140], 'Spotify', privacy_status='PRIVATE')
         if not isinstance(pid, str) or not pid:
             raise RuntimeError('YouTube не создал плейлист')
         db.execute('INSERT INTO lists VALUES (?,?)', (key, pid))
-        existing = set()
+        if isinstance(api,Writer):
+            db.execute('DELETE FROM pending WHERE k=?',(key,))
     log('https://music.youtube.com/playlist?list=' + pid, flush=True)
+    if row or (isinstance(api,Writer) and pid in api.recovered):
+        existing = {x.get('videoId') for x in api.get_playlist(pid, limit=None)['tracks']}
+        ids = [v for v in ids if v not in existing]
     for i in range(0, len(ids), 50):
         log('Добавляю', i, '/', len(ids), flush=True)
         batch = ids[i:i+50]
         response = api.add_playlist_items(pid, batch)
         if not isinstance(response, dict) or 'SUCCEEDED' not in response.get('status', ''):
             raise RuntimeError('YouTube не подтвердил добавление. Повторите позже.')
-        log('Добавлено', i + len(batch), '/', len(ids), flush=True)
+        log('Обработано', i + len(batch), '/', len(ids), flush=True)
         time.sleep(1)
+    if isinstance(api,Writer):
+        api.verify(pid,expected,name)
 
 def safe(value):
     return "'" + value if value and value.lstrip().startswith(('=', '+', '-', '@')) else value

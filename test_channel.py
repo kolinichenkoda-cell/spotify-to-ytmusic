@@ -43,3 +43,14 @@ class ChannelTest(unittest.TestCase):
         self.api.get_account_info.side_effect=None
         self.api.get_account_info.return_value={'accountName':'Music'}
         self.assertEqual(channel_info(self.api,'demo')['accountName'],'Music')
+
+
+class SignInTest(unittest.TestCase):
+    def test_device_pending_then_approved(self):
+        import desktop
+        approved={'access_token':'example','expires_in':3600,'refresh_token':'fake','scope':'https://www.googleapis.com/auth/youtube','token_type':'Bearer'}
+        with patch('ytmusicapi.OAuthCredentials.get_code',return_value={'device_code':'demo','user_code':'DEMO'}), patch('ytmusicapi.OAuthCredentials.token_from_code',side_effect=[{'error':'authorization_pending'},approved]), patch('desktop.pause') as pause,patch('desktop.webbrowser.open'):
+            api,token=desktop.youtube({'installed':{'client_id':'demo','client_secret':'demo'}})
+            self.assertEqual(token,'example')
+            self.assertEqual(pause.call_count,2)
+            self.assertTrue(api)
