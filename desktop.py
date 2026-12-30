@@ -8,6 +8,7 @@ if sys.platform == 'win32':
     import truststore
     truststore.inject_into_ssl()
 import transfer, spotify_link
+from writer import Writer, WriteError
 
 state = dict(stage='start', ticket='', hits=0, total=0, missing=0, repeats=0, sample=[], busy=False, message='Вставьте ссылку на плейлист Spotify', wait='', ready=False,
              report=False, links=[], percent=0, error=False, google='')
@@ -181,14 +182,15 @@ def work(action, data):
                 identity += ' (' + info['channelId'] + ')'
             pause(f'Канал YouTube Music — {identity}. Перенести треки в приватные плейлисты? Всего позиций: {state["hits"]}.')
             state.update(links=[],percent=0,stage='write')
-            transfer.run(api,groups,True,log,account=account,
+            writer=Writer(api,access_token,log,info.get('channelId'))
+            transfer.run(writer,groups,True,log,account=account,
                          preserve_report=True)
             state.update(stage='done',ready=False,percent=100,message='Готово. Откройте плейлисты ниже.' if state['links'] else 'Совпадений нет. Проверьте отчёт.')
     except Cancelled:
         state.update(stage='review' if state['ready'] else 'start',message='Остановлено. Уже добавленные песни сохранены.')
     except Exception as exc:
         text=str(exc)
-        if isinstance(exc,ChannelError):
+        if isinstance(exc,(ChannelError,WriteError)):
             text=str(exc)
         elif 'CERTIFICATE' in text or 'SSL' in text:
             text='Не удалось проверить сертификат. Проверьте дату и обновления Windows или попробуйте другую сеть.'

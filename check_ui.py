@@ -20,6 +20,7 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
    return Mock(status_code=200,json=lambda:{'items':[{'id':'UCtest','snippet':{'title':'Test Channel','customUrl':'@test'}}]})
   return original(url,**kwargs)
  requests.get=fake_get
+ requests.request=Mock(return_value=Mock(status_code=200,json=lambda:{'id':'test','status':{'privacyStatus':'private'}}))
  file=io.BytesIO()
  with zipfile.ZipFile(file,'w') as z:z.writestr('YourLibrary.json',json.dumps({'tracks':[{'track':'Test','artist':'Singer'},{'track':'More - Remastered 2011','artist':'Singer'},{'track':'Video','artist':'Singer'}]}))
  browser=p.chromium.launch(executable_path='/usr/bin/chromium')
@@ -93,7 +94,8 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.locator('#next').dblclick()
  page.locator('#links a').wait_for()
  api.add_playlist_items.assert_called_once_with('test',['valid','new','abcdefghijk'])
- api.create_playlist.assert_called_once()
+ requests.request.assert_called_once()
+ api.create_playlist.assert_not_called()
  page.click('#again')
  assert page.is_visible('#scan')
  assert not errors,errors

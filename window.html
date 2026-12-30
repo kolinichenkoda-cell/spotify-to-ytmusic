@@ -39,6 +39,7 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 <details><summary>У меня есть архив Spotify</summary><p>Выберите ZIP из письма Spotify с данными аккаунта. Распаковывать его не нужно. Размер до 70 МБ.</p>
 <button id="zip">Выбрать ZIP</button><input hidden id="archive" type="file" accept=".zip"></details>
 </div>
+<div id="links"></div>
 <div hidden id="working">
 <p id="hint"></p><progress id="bar" max="100"></progress>
 <div id="wait" hidden><p id="prompt"></p><a id="login" target="_blank" rel="noreferrer">Снова открыть Google</a><div class="row"><button class="go" id="next">Продолжить</button></div></div>
@@ -60,7 +61,7 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 <label for="client">Файл клиента Google (.json)</label><input id="client" type="file" accept=".json">
 <small>Вы даёте приложению право управлять YouTube. Секрет клиента используется локально. Никому не отправляйте файл.</small>
 <div class="row"><button class="go" id="apply" disabled>Войти в Google →</button><button id="back">К трекам</button></div></div>
-<div id="done" hidden><p>Плейлисты приватные. Проверьте результат в YouTube Music.</p><div id="links"></div><button id="again">Ещё один плейлист</button></div>
+<div id="done" hidden><p>Плейлисты приватные. Проверьте результат в YouTube Music.</p><button id="again">Ещё один плейлист</button></div>
 </section></article>
 <footer>Spotify → YouTube Music · Оставьте окно открытым до конца переноса</footer>
 </main>
@@ -158,9 +159,10 @@ function render(s){
  if($('sample').dataset.rev!==JSON.stringify(s.sample)){
  $('sample').dataset.rev=JSON.stringify(s.sample)
  $('sample').replaceChildren(...s.sample.map(row=>{let d=document.createElement('div');d.textContent=row.join(' · ');return d}))}}
- if(st==='done'&&$('links').dataset.rev!==JSON.stringify(s.links)){
- $('links').dataset.rev=JSON.stringify(s.links)
- $('links').replaceChildren(...s.links.map((url,i)=>{let a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noreferrer';a.textContent='Открыть плейлист '+(i+1)+' ↗';return a}))}
+ $('links').hidden=!(st==='done'||st==='write'||st==='review');
+ if($('links').dataset.rev!==st+JSON.stringify(s.links)){
+ $('links').dataset.rev=st+JSON.stringify(s.links)
+ $('links').replaceChildren(...s.links.map((url,i)=>{let a=document.createElement('a');a.href=st==='done'?url:url.replace('music.youtube.com','www.youtube.com');a.target='_blank';a.rel='noreferrer';a.textContent='Открыть плейлист '+(i+1)+' ↗';return a}))}
  if(loaded&&s.stage!==last&&!s.message.startsWith('Остановлено')&&['review','done','write'].includes(s.stage)&&!s.error)play(s.stage==='done' ? 0.8 : 1.15)
  last=s.stage;loaded=true
 }
