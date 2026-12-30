@@ -127,10 +127,20 @@ def run(api, groups, write):
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description='Spotify → YouTube Music')
-    parser.add_argument('archive', type=Path)
+    parser.add_argument('archive')
+    parser.add_argument('--export-only', action='store_true', help='только сохранить список Spotify')
     parser.add_argument('--apply', action='store_true', help='создать приватные плейлисты')
     args = parser.parse_args()
-    groups = list(playlists(args.archive))
+    source = Path(args.archive)
+    if args.archive.startswith('https://'):
+        from spotify_link import import_link
+        try:
+            source = import_link(args.archive)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
+    if args.export_only:
+        return
+    groups = list(playlists(source))
     if not any(t for _, t in groups):
         parser.error('Нужны YourLibrary.json или Playlist1.json из архива данных аккаунта Spotify')
     print('Списков:', len(groups), 'Позиций:', sum(len(t) for _,t in groups))
