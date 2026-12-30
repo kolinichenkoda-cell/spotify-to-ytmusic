@@ -73,6 +73,7 @@ def upload(api, db, key, name, ids, log=print):
         existing = set()
     log('https://music.youtube.com/playlist?list=' + pid, flush=True)
     for i in range(0, len(ids), 50):
+        log('Добавляю', i, '/', len(ids), flush=True)
         batch = ids[i:i+50]
         response = api.add_playlist_items(pid, batch)
         if not isinstance(response, dict) or 'SUCCEEDED' not in response.get('status', ''):
@@ -83,46 +84,61 @@ def upload(api, db, key, name, ids, log=print):
 def safe(value):
     return "'" + value if value and value.lstrip().startswith(('=', '+', '-', '@')) else value
 
-def run(api, groups, write, log=print):
+def run(api, groups, write, log=print, account=None, preserve_report=False):
     db = sqlite3.connect('progress.db', isolation_level=None)
-    db.executescript('CREATE TABLE IF NOT EXISTS songs(k TEXT PRIMARY KEY,v TEXT);'
+    try:
+        db.executescript('CREATE TABLE IF NOT EXISTS songs(k TEXT PRIMARY KEY,v TEXT);'
                      'CREATE TABLE IF NOT EXISTS lists(k TEXT PRIMARY KEY,pid TEXT);')
-    with open('report.csv', 'w', encoding='utf-8-sig', newline='') as out:
-        report = csv.writer(out, delimiter=';')
-        report.writerow(['Плейлист','Трек','Исполнитель','Поиск','YouTube Music'])
-        for index, (name, tracks) in enumerate(groups):
-            log(name, len(tracks), flush=True)
-            ids = {}
-            for n, (title, artist) in enumerate(tracks, 1):
-                vid = ''
-                status = 'Нет данных или не песня'
-                if norm(title) and norm(artist):
-                    k = json.dumps([title, artist])
-                    row = db.execute('SELECT v FROM songs WHERE k=?', (k,)).fetchone()
-                    if row:
-                        vid = row[0]
-                    else:
-                        vid = match(api, title, artist)
-                        db.execute('INSERT INTO songs VALUES (?,?)', (k, vid))
-                        time.sleep(0.6)
-                    status = 'Проверить вручную'
-                    if vid:
-                        status = 'Повтор' if vid in ids else 'Найдено'
-                        ids[vid] = None
-                report.writerow([safe(name), safe(title), safe(artist), status,
-                                 'https://music.youtube.com/watch?v='+vid if vid else ''])
-                if n % 5 == 0:
-                    out.flush()
-                    log(n, '/', len(tracks), flush=True)
-            log('Уникальных совпадений', len(ids))
-            out.flush()
-            if write:
-                values = list(ids)
-                for start in range(0, len(values), 4000):
-                    suffix = f' ({start//4000+1})' if len(values)>4000 else ''
-                    key = hashlib.sha256(json.dumps([index,name,tracks,start]).encode()).hexdigest()
-                    upload(api, db, key, name[:125]+suffix, values[start:start+4000], log)
-    db.close()
+        with open(os.devnull if preserve_report else 'report.csv', 'w', encoding='utf-8-sig', newline='') as out:
+            report = csv.writer(out, delimiter=';')
+            report.writerow(['Плейлист','Трек','Исполнитель','Поиск','YouTube Music'])
+            for index, (name, tracks) in enumerate(groups):
+                log(name, len(tracks), flush=True)
+                ids = {}
+                for n, (title, artist) in enumerate(tracks, 1):
+                    vid = ''
+                    status = 'Нет данных или не песня'
+                    if norm(title) and norm(artist):
+                        k = json.dumps([title, artist])
+                        row = db.execute('SELECT v FROM songs WHERE k=?', (k,)).fetchone()
+                        if row:
+                            vid = row[0]
+                        else:
+                            if preserve_report:
+                                raise RuntimeError('Список изменился. Выполните поиск заново.')
+                            vid = match(api, title, artist)
+                            db.execute('INSERT INTO songs VALUES (?,?)', (k, vid))
+                            time.sleep(0.6)
+                        status = 'Проверить вручную'
+                        if vid:
+                            status = 'Повтор' if vid in ids else 'Найдено'
+                            ids[vid] = None
+                    report.writerow([safe(name), safe(title), safe(artist), status,
+                                     'https://music.youtube.com/watch?v='+vid if vid else ''])
+                    if n % 5 == 0:
+                        out.flush()
+                        log(n, '/', len(tracks), flush=True)
+                log('Уникальных совпадений', len(ids))
+                out.flush()
+                if write:
+                    values = list(ids)
+                    for start in range(0, len(values), 4000):
+                        suffix = f' ({start//4000+1})' if len(values)>4000 else ''
+                        key = hashlib.sha256(json.dumps([index,name,tracks,start]).encode()).hexdigest()
+                        if account:
+                            scoped = hashlib.sha256((account + '/' + key).encode()).hexdigest()
+                            # Old desktop releases did not include the channel in the key.
+                            # Adopt a previous private playlist only after checking access.
+                            old = db.execute('SELECT pid FROM lists WHERE k=?', (key,)).fetchone()
+                            if old and not db.execute('SELECT 1 FROM lists WHERE k=?',(scoped,)).fetchone():
+                                previous = api.get_playlist(old[0], limit=1)
+                                if previous.get('owned') is not True:
+                                    raise RuntimeError('Не удалось подтвердить владельца старого плейлиста.')
+                                db.execute('UPDATE lists SET k=? WHERE k=?', (scoped,key))
+                            key = scoped
+                        upload(api, db, key, name[:125]+suffix, values[start:start+4000], log)
+    finally:
+        db.close()
 
 def main():
     os.umask(0o077)

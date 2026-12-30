@@ -17,9 +17,10 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 #sample{max-height:165px;overflow:auto;font-size:14px}#sample div{padding:7px 0;border-top:1px solid #45454a;overflow-wrap:anywhere}
 #links a{display:block;padding:8px}#guide{background:#323238;border-radius:12px;padding:16px;margin:12px 0}#guide p{color:white;margin:6px 0}#guide small{display:block}#report{display:inline-block;margin:12px 0}#wait{white-space:pre-line}#name{overflow-wrap:anywhere}#sound{font-size:14px;border-radius:24px}#sound[aria-pressed=true]{color:var(--acid)}
 @media(max-width:730px){article{display:block}aside{height:124px;padding:18px;width:100%}aside img{width:119px;left:auto;right:6px;bottom:0}aside p{font-size:17px;margin-top:4px;width:62%}aside:before{left:auto;right:-105px;bottom:-270px}nav div{font-size:12px}header strong{font-size:19px}#sound{padding:9px}main{padding-top:14px}}
+.toggles{display:flex;flex-wrap:wrap;gap:7px}.toggles button{font-size:14px;border-radius:24px;padding:10px 14px}.toggles button[aria-pressed=true]{color:var(--acid)}
 </style>
 <main>
-<header><strong><span>♫</span>Playlist Move</strong><button id="sound" aria-pressed="true">Звуки включены</button></header>
+<header><strong><span>♫</span>Playlist Move</strong><div class="toggles"><button id="music" aria-pressed="true">♫ Музыка вкл.</button><button id="sound" aria-pressed="true">Эффекты вкл.</button></div></header>
 <nav><div>01 Музыка</div><div>02 Проверка</div><div>03 Google</div><div>04 Перенос</div></nav>
 <article>
 <aside><b>DJ ВАДИМ</b><p id="joke">Чемодан не нужен. Берём только треки.</p><img src="dj.png" alt="Вадим в наушниках"></aside>
@@ -61,8 +62,22 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 const $=id=>document.getElementById(id)
 let step='',state={},busy=false,client=null,last='',loaded=false,seq=0
 const sound=new Audio('effect.wav')
+const music=new Audio('circus.ogg')
+music.loop=true
+music.volume=.16
+let musicOn=true
+function startMusic(){if(musicOn&&music.paused&&loaded)music.play().catch(()=>{})}
+function musicLabel(){$('music').textContent=musicOn?'♫ Музыка вкл.':'♫ Музыка выкл.';$('music').setAttribute('aria-pressed',musicOn)}
+$('music').onclick=()=>{
+ musicOn=!musicOn
+ musicLabel()
+ if(musicOn)startMusic();else music.pause()
+ fetch('./',{method:'POST',body:JSON.stringify({action:'music',mute:!musicOn})}).catch(()=>warn('Не удалось сохранить настройку музыки.'))
+}
+document.addEventListener('click',e=>{if(e.target.id!=='music')startMusic()})
+document.addEventListener('keydown',startMusic)
 let enabled=true
-function label(){ $('sound').textContent=enabled?'♫ Звуки включены':'Звуки выключены';$('sound').setAttribute('aria-pressed',enabled)}
+function label(){ $('sound').textContent=enabled?'Эффекты вкл.':'Эффекты выкл.';$('sound').setAttribute('aria-pressed',enabled)}
 function play(rate=1){if(!enabled)return;sound.volume=.32;sound.playbackRate=rate;sound.currentTime=0;sound.play().catch(()=>{})}
 label()
 $('sound').onclick=()=>{enabled=!enabled;fetch('./',{method:'POST',body:JSON.stringify({action:'sound',mute:!enabled})}).catch(()=>{});label();if(enabled)play();else sound.pause()}
@@ -79,8 +94,10 @@ teach();$('prev').onclick=()=>{n--;teach()};$('more').onclick=()=>{n++;teach()}
 function warn(t=''){$('warn').hidden=!t;$('warn').textContent=t}
 function show(id){for(const k of ['start','working','review','auth','done'])$(k).hidden=id!==k}
 function render(s){
- if(!loaded){enabled=!s.muted;label()}
+ if(!loaded){enabled=!s.muted;musicOn=!s.musicMuted;label();musicLabel()
+ if(musicOn)music.play().catch(()=>{})}
  state=s
+ if(s.busy)step=''
  const st=s.busy?s.stage:step||s.stage
  const map={
  start:[0,'Откуда берём музыку?','Чемодан не нужен. Берём только треки.'],
@@ -115,7 +132,7 @@ function render(s){
  if(st==='done'&&$('links').dataset.rev!==JSON.stringify(s.links)){
  $('links').dataset.rev=JSON.stringify(s.links)
  $('links').replaceChildren(...s.links.map((url,i)=>{let a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noreferrer';a.textContent='Открыть плейлист '+(i+1)+' ↗';return a}))}
- if(loaded&&s.stage!==last&&!s.message.startsWith('Остановлено')&&['review','done','write'].includes(s.stage)&&!s.error)play(s.stage==='done'?.8:1.15)
+ if(loaded&&s.stage!==last&&!s.message.startsWith('Остановлено')&&['review','done','write'].includes(s.stage)&&!s.error)play(s.stage==='done' ? 0.8 : 1.15)
  last=s.stage;loaded=true
 }
 async function refresh(){let id=++seq;try{let r=await fetch('state');let s=await r.json();if(id===seq)render(s)}catch{warn('Потеряна связь. Если окно долго было закрыто, снова запустите Playlist Move с рабочего стола.')}}
@@ -142,7 +159,7 @@ $('client').onchange=async e=>{
  if(!f)return
  try{if(f.size>100000||!f.name.toLowerCase().endsWith('.json'))throw Error()
  const json=JSON.parse(await f.text()),cfg=json.installed
- if(!cfg?.client_id?.endsWith('.apps.googleusercontent.com')||!cfg.client_secret||cfg.redirect_uris?.some(u=>u.startsWith('http://localhost')))throw Error()
+ if(!cfg?.client_id?.endsWith('.apps.googleusercontent.com')||!cfg.client_secret)throw Error()
  client={installed:{client_id:cfg.client_id,client_secret:cfg.client_secret}};$('apply').disabled=false}
  catch{warn('Этот файл не подходит. Скачайте JSON клиента типа TVs and Limited Input devices из Google Cloud.');e.target.value=''}}
 $('apply').onclick=()=>{if(client)send('apply',{client})}

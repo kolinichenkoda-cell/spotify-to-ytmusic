@@ -62,6 +62,8 @@ def youtube(client):
             break
         state['google'] = url
         pause('Google ещё не подтвердил вход. Завершите вход и вернитесь сюда.')
+    if not token.get('access_token'):
+        raise ValueError('Google не подтвердил доступ. Повторите вход и дождитесь подтверждения на странице Google.')
     token['expires_at'] = int(time.time()) + token['expires_in']
     return YTMusic(auth=token,oauth_credentials=credentials)
 
@@ -111,14 +113,15 @@ def work(action, data):
                          message='Поиск завершён.' if hits else 'Совпадений нет. Проверьте отчёт и выберите другой список.')
         elif action=='apply':
             api = youtube(data['client'])
-            state.update(stage='confirm')
+            state.update(stage='confirm',message='Проверяю канал YouTube Music…')
             info=api.get_account_info()
             identity=' '.join(filter(None,[info.get('accountName'),info.get('channelHandle')]))
             if not identity:
                 raise ValueError('Не удалось определить канал YouTube. Проверьте, что канал создан.')
             pause(f'Канал YouTube Music — {identity}. Перенести треки в приватные плейлисты? Всего позиций: {state["hits"]}.')
             state.update(links=[],percent=0,stage='write')
-            transfer.run(api,groups,True,log)
+            transfer.run(api,groups,True,log,account=info.get('channelHandle') or identity,
+                         preserve_report=True)
             state.update(stage='done',ready=False,percent=100,message='Готово. Откройте плейлисты ниже.' if state['links'] else 'Совпадений нет. Проверьте отчёт.')
     except Cancelled:
         state.update(stage='review' if state['ready'] else 'start',message='Остановлено. Уже добавленные песни сохранены.')
@@ -130,11 +133,13 @@ def work(action, data):
             text='Закройте report.csv и повторите попытку.'
         elif isinstance(exc, json.JSONDecodeError):
             text='Не удалось прочитать данные. Проверьте архив Spotify и подключение.'
+        elif state['stage']=='write' and isinstance(exc, RuntimeError) and str(exc).startswith('Не удалось подтвердить владельца'):
+            text='Плейлист из прошлой версии принадлежит другому каналу или недоступен. Войдите в первоначальный канал.'
         elif state['stage']=='write':
             text='Запись прервалась. Проверьте интернет и повторите вход в тот же канал. Уже добавленные песни будут сверены.'
         elif state['stage']=='confirm':
             text='Не удалось проверить канал. Убедитесь, что у вас есть канал YouTube, и повторите вход.'
-        elif action=='apply':
+        elif action=='apply' and not isinstance(exc,ValueError):
             text='Ошибка Google или YouTube Music. Проверьте тип клиента, тестового пользователя и подтверждение входа. Повторите позже. ('+type(exc).__name__+')'
         elif not isinstance(exc, ValueError):
             text='Проверьте подключение, наличие Microsoft Edge и доступ к плейлисту. Можно выбрать ZIP Spotify. ('+type(exc).__name__+')'
@@ -163,13 +168,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path == key:
             self.send((ROOT/'window.html').read_bytes(),'text/html; charset=utf-8')
+        elif self.path == key+'circus.ogg':
+            self.send((ROOT/'circus.ogg').read_bytes(),'audio/ogg')
         elif self.path == key+'effect.wav':
             self.send((ROOT/'effect.wav').read_bytes(),'audio/wav')
         elif self.path == key+'dj.png':
             self.send((ROOT/'dj.png').read_bytes(),'image/png')
         elif self.path == key+'state':
             last_seen=time.monotonic()
-            self.send(json.dumps(dict(state,muted=Path('mute').exists(),saved=Path('last.type').exists())).encode(),'application/json')
+            self.send(json.dumps(dict(state,musicMuted=Path('music-muted').exists(),muted=Path('mute').exists(),saved=Path('last.type').exists())).encode(),'application/json')
         elif self.path == key+'report.csv' and state['report'] and not state['busy']:
             self.send(Path('report.csv').read_bytes(),'text/csv; charset=utf-8')
         else:
@@ -187,8 +194,9 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, KeyError):
             return self.send_error(400)
         with lock:
-            if action=='sound':
-                Path('mute').touch() if data.get('mute') else Path('mute').unlink(missing_ok=True)
+            if action in ('sound','music'):
+                pref=Path('mute' if action=='sound' else 'music-muted')
+                pref.touch() if data.get('mute') else pref.unlink(missing_ok=True)
             elif action=='continue' and state['wait'] and state['ticket'] and data.get('ticket')==state['ticket']:
                 state['ticket']=''
                 gate.set()
