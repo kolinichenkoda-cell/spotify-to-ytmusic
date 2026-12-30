@@ -58,7 +58,7 @@ SCROLL = """() => {
 }"""
 
 
-def collect(page, total):
+def collect(page, total, log=print):
     found = {}
     stalled = 0
     while len(found) < total:
@@ -69,7 +69,7 @@ def collect(page, total):
                     raise ValueError('Порядок изменился. Перезапустите без сортировки.')
                 found[index] = (title, artist)
         if len(found) > before:
-            print(f'Spotify: {len(found)}/{total}', flush=True)
+            log(f'Spotify: {len(found)}/{total}', flush=True)
             stalled = 0
         else:
             stalled += 1
@@ -82,13 +82,13 @@ def collect(page, total):
     return [found[i] for i in range(1, total+1)]
 
 
-def import_link(url):
+def import_link(url, log=print, prompt=input, edge=False):
     match = re.fullmatch(r'https://open\.spotify\.com/(?:intl-[\w-]+/)?playlist/([A-Za-z0-9]{22})/?(?:[?#].*)?', url)
     if not match:
         raise ValueError('Нужна ссылка https://open.spotify.com/playlist/…')
     url = 'https://open.spotify.com/playlist/' + match[1]
     name, total = summary(read_page(url))
-    print(name, total)
+    log(name, total)
     try:
         tracks = preview(read_page(url.replace('/playlist/', '/embed/playlist/')))
     except (OSError, KeyError, TypeError, ValueError):
@@ -96,13 +96,13 @@ def import_link(url):
     if len(tracks) != total or not all(t and a for t,a in tracks):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as driver:
-            browser = driver.chromium.launch(headless=False)
+            browser = driver.chromium.launch(headless=False, channel="msedge" if edge else None)
             page = browser.new_page(locale='en-US', viewport={'width':1440,'height':960})
             page.goto(url, wait_until='domcontentloaded', timeout=90000)
-            input('Откройте начало списка в исходном порядке. Если нужно, войдите в Spotify. Закройте баннеры. В терминале нажмите Enter. ')
+            prompt('Откройте начало списка в исходном порядке. Если нужно, войдите в Spotify. Закройте баннеры. В терминале нажмите Enter. ')
             if '/playlist/' + match[1] not in page.url:
                 raise ValueError('Открыт другой плейлист')
-            tracks = collect(page, total)
+            tracks = collect(page, total, log)
             browser.close()
     data = {'playlists':[{'name':name, 'items':[
         {'track':{'trackName':t, 'artistName':a}} for t,a in tracks]}]}
@@ -110,5 +110,5 @@ def import_link(url):
     tmp = target.with_suffix('.json.tmp')
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     tmp.replace(target)
-    print('Сохранено:', target)
+    log('Сохранено:', target)
     return target

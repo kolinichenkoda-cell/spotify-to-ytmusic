@@ -1,0 +1,174 @@
+import os, sys, json, secrets, threading, time, webbrowser, re, shutil
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parent
+if sys.platform == 'win32':
+    import truststore
+    truststore.inject_into_ssl()
+import transfer, spotify_link
+
+state = dict(busy=False, message='Вставьте ссылку на плейлист Spotify', wait='', ready=False,
+             report=False, links=[], percent=0, error=False, google='')
+gate = threading.Event()
+stop = threading.Event()
+lock = threading.Lock()
+key = '/' + secrets.token_urlsafe(32) + '/'
+groups = []
+last_seen = time.monotonic()
+
+
+class Cancelled(Exception):
+    pass
+
+
+def log(*args, **kwargs):
+    if stop.is_set():
+        raise Cancelled()
+    text = ' '.join(map(str,args))
+    if text.startswith('https://music.youtube.com/playlist?list='):
+        state['links'] = state['links'] + [text]
+    match = re.search(r'(\d+)\s*/\s*(\d+)$', text)
+    if match:
+        state['percent'] = int(100*int(match[1])/max(1,int(match[2])))
+    state['message'] = text
+
+
+def pause(message):
+    gate.clear()
+    state['wait'] = message
+    while not gate.wait(.25):
+        if stop.is_set():
+            raise Cancelled()
+    state.update(wait='',google='')
+    log('Продолжаю…')
+
+
+def youtube(client):
+    from ytmusicapi import OAuthCredentials, YTMusic
+    cfg = client.get('installed', client)
+    if not cfg.get('client_id') or not cfg.get('client_secret'):
+        raise ValueError('Выберите JSON клиента Google для телевизоров и устройств с ограниченным вводом.')
+    credentials = OAuthCredentials(cfg['client_id'],cfg['client_secret'])
+    code = credentials.get_code()
+    url = 'https://www.google.com/device?user_code=' + quote(code['user_code'])
+    state['google'] = url
+    webbrowser.open(url)
+    pause('Войдите в нужный аккаунт Google. Код ' + code['user_code'] + '. После подтверждения нажмите «Продолжить».')
+    token = credentials.token_from_code(code['device_code'])
+    token['expires_at'] = int(time.time()) + token['expires_in']
+    return YTMusic(auth=token,oauth_credentials=credentials)
+
+
+def work(action, data):
+    global groups
+    try:
+        if action == 'scan':
+            state.update(ready=False,report=False,links=[])
+            url = data.get('url','').strip()
+            if data.get('archive'):
+                import base64
+                path = Path('import.zip')
+                path.write_bytes(base64.b64decode(data['archive'],validate=True))
+            else:
+                path = spotify_link.import_link(url,log,lambda _: pause(
+                    'В Edge откройте начало плейлиста. Если нужно, войдите в Spotify. Закройте баннеры и нажмите «Продолжить» здесь.'),True)
+            groups = list(transfer.playlists(path))
+            if not any(tracks for _,tracks in groups):
+                raise ValueError('Нет треков. Выберите архив данных аккаунта Spotify или другую ссылку.')
+            shutil.copyfile(path,'last'+path.suffix)
+            Path('last.type').write_text(path.suffix)
+        if action in ('scan','resume'):
+            if action=='resume':
+                state.update(ready=False,report=False,links=[])
+                suffix = Path('last.type').read_text()
+                if suffix not in ('.zip','.json'):
+                    raise ValueError('Не удалось прочитать сохранённый список.')
+                groups = list(transfer.playlists(Path('last'+suffix)))
+            state['percent']=0
+            log('Ищу песни в YouTube Music…')
+            transfer.run(transfer.connect(False),groups,False,log)
+            state.update(ready=True,report=True,percent=100,message='Поиск завершён. Проверьте отчёт перед переносом.')
+        elif action=='apply':
+            api = youtube(data['client'])
+            state.update(links=[],percent=0)
+            transfer.run(api,groups,True,log)
+            state.update(percent=100,message='Готово. Откройте плейлисты ниже.' if state['links'] else 'Совпадений нет. Проверьте отчёт.')
+    except Cancelled:
+        state.update(message='Остановлено. Уже добавленные песни сохранены.')
+    except Exception as exc:
+        text=str(exc)
+        if 'CERTIFICATE' in text or 'SSL' in text:
+            text='Не удалось проверить сертификат. Проверьте дату и обновления Windows или попробуйте другую сеть.'
+        elif isinstance(exc,PermissionError):
+            text='Закройте report.csv и повторите попытку.'
+        elif action=='apply':
+            text='Ошибка Google или YouTube Music. Проверьте тип клиента, тестового пользователя и подтверждение входа. Повторите позже. ('+type(exc).__name__+')'
+        elif not isinstance(exc, ValueError):
+            text='Проверьте подключение, наличие Microsoft Edge и доступ к плейлисту. Можно выбрать ZIP Spotify. ('+type(exc).__name__+')'
+        state.update(message=text[:400],error=True)
+    finally:
+        state.update(wait='',google='',busy=False)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def send(self,body,kind):
+        self.send_response(200)
+        self.send_header('Content-Type',kind)
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('X-Frame-Options','DENY')
+        self.send_header('Content-Length',str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        global last_seen
+        if self.headers.get('Host') != host:
+            return self.send_error(403)
+        if self.path == key:
+            self.send((ROOT/'window.html').read_bytes(),'text/html; charset=utf-8')
+        elif self.path == key+'state':
+            last_seen=time.monotonic()
+            self.send(json.dumps(dict(state,saved=Path('last.type').exists())).encode(),'application/json')
+        elif self.path == key+'report.csv' and state['report'] and not state['busy']:
+            self.send(Path('report.csv').read_bytes(),'text/csv; charset=utf-8')
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        if self.headers.get('Origin')!='http://'+host or self.headers.get('Host')!=host or self.path!=key:
+            return self.send_error(403)
+        size=int(self.headers.get('Content-Length',0))
+        if not 0<size<100_000_000:
+            return self.send_error(413)
+        data=json.loads(self.rfile.read(size))
+        action=data['action']
+        with lock:
+            if action=='continue':
+                gate.set()
+            elif action=='stop':
+                stop.set()
+            elif not state['busy'] and (action in ('scan','resume') or action=='apply' and state['ready']):
+                stop.clear()
+                state.update(busy=True,error=False,percent=0,message='Подключаюсь…')
+                threading.Thread(target=work,args=(action,data),daemon=True).start()
+            else:
+                return self.send_error(409)
+        self.send(b'{}','application/json')
+
+
+if __name__=='__main__':
+    folder=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'PlaylistMoveData'
+    folder.mkdir(exist_ok=True)
+    os.chdir(folder)
+    with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server:
+        host='127.0.0.1:'+str(server.server_port)
+        server.timeout=1
+        webbrowser.open('http://'+host+key)
+        while time.monotonic()-last_seen<180 or (state['busy'] and not state['wait']):
+            server.handle_request()

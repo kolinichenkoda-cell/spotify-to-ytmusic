@@ -59,7 +59,7 @@ def connect(write):
         setup_oauth(*creds, filepath='oauth.json', open_browser=True)
     return YTMusic('oauth.json', oauth_credentials=OAuthCredentials(*creds))
 
-def upload(api, db, key, name, ids):
+def upload(api, db, key, name, ids, log=print):
     row = db.execute('SELECT pid FROM lists WHERE k=?', (key,)).fetchone()
     if row:
         pid = row[0]
@@ -71,19 +71,19 @@ def upload(api, db, key, name, ids):
             raise RuntimeError('YouTube не создал плейлист')
         db.execute('INSERT INTO lists VALUES (?,?)', (key, pid))
         existing = set()
-    print('https://music.youtube.com/playlist?list=' + pid, flush=True)
+    log('https://music.youtube.com/playlist?list=' + pid, flush=True)
     for i in range(0, len(ids), 50):
         batch = ids[i:i+50]
         response = api.add_playlist_items(pid, batch)
         if not isinstance(response, dict) or 'SUCCEEDED' not in response.get('status', ''):
             raise RuntimeError('YouTube не подтвердил добавление. Повторите позже.')
-        print('Добавлено', i + len(batch), '/', len(ids), flush=True)
+        log('Добавлено', i + len(batch), '/', len(ids), flush=True)
         time.sleep(1)
 
 def safe(value):
     return "'" + value if value and value.lstrip().startswith(('=', '+', '-', '@')) else value
 
-def run(api, groups, write):
+def run(api, groups, write, log=print):
     db = sqlite3.connect('progress.db', isolation_level=None)
     db.executescript('CREATE TABLE IF NOT EXISTS songs(k TEXT PRIMARY KEY,v TEXT);'
                      'CREATE TABLE IF NOT EXISTS lists(k TEXT PRIMARY KEY,pid TEXT);')
@@ -91,7 +91,7 @@ def run(api, groups, write):
         report = csv.writer(out, delimiter=';')
         report.writerow(['Плейлист','Трек','Исполнитель','Поиск','YouTube Music'])
         for index, (name, tracks) in enumerate(groups):
-            print(name, len(tracks), flush=True)
+            log(name, len(tracks), flush=True)
             ids = {}
             for n, (title, artist) in enumerate(tracks, 1):
                 vid = ''
@@ -111,17 +111,17 @@ def run(api, groups, write):
                         ids[vid] = None
                 report.writerow([safe(name), safe(title), safe(artist), status,
                                  'https://music.youtube.com/watch?v='+vid if vid else ''])
-                if n % 25 == 0:
+                if n % 5 == 0:
                     out.flush()
-                    print(n, '/', len(tracks), flush=True)
-            print('Уникальных совпадений', len(ids))
+                    log(n, '/', len(tracks), flush=True)
+            log('Уникальных совпадений', len(ids))
             out.flush()
             if write:
                 values = list(ids)
                 for start in range(0, len(values), 4000):
                     suffix = f' ({start//4000+1})' if len(values)>4000 else ''
                     key = hashlib.sha256(json.dumps([index,name,tracks,start]).encode()).hexdigest()
-                    upload(api, db, key, name[:125]+suffix, values[start:start+4000])
+                    upload(api, db, key, name[:125]+suffix, values[start:start+4000], log)
     db.close()
 
 def main():
