@@ -1,6 +1,6 @@
 Spotify → YouTube Music
 
-Windows 10/11 x64 — https://github.com/kolinichenkoda-cell/spotify-to-ytmusic/releases/download/v1.0.0/PlaylistMove-Setup.exe
+Windows 10/11 x64 — https://github.com/kolinichenkoda-cell/spotify-to-ytmusic/raw/refs/heads/windows/PlaylistMove-Setup.exe
 
 Для Windows с Microsoft Edge. Установщик без цифровой подписи. Python и терминал не нужны.
 
