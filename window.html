@@ -23,7 +23,7 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 #clips{max-height:140px;overflow:auto}#clips a{display:block;padding:5px 0}#videoInfo{margin:10px 0}#videoInfo p{margin:8px 0}
 </style>
 <main>
-<header><strong><span>♫</span>Playlist Move 2.6</strong><div class="toggles"><button id="music" aria-pressed="true">♫ Музыка вкл.</button><button id="sound" aria-pressed="true">Эффекты вкл.</button></div></header>
+<header><strong><span>♫</span>Playlist Move 2.7</strong><div class="toggles"><button id="music" aria-pressed="true">♫ Музыка вкл.</button><button id="sound" aria-pressed="true">Эффекты вкл.</button><button id="quit">Выйти</button></div></header>
 <nav><div>01 Музыка</div><div>02 Проверка</div><div>03 Google</div><div>04 Перенос</div></nav>
 <article>
 <aside><b>DJ ВАДИМ</b><p id="joke">Чемодан не нужен. Берём только треки.</p><div class="portrait"><img src="dj.png" alt="Вадим в наушниках"><button id="nose" title="Пип-пип!" aria-label="Посигналить носом"></button></div></aside>
@@ -120,6 +120,7 @@ function render(s){
  if(!loaded){enabled=!s.muted;musicOn=!s.musicMuted;label();musicLabel()
  if(musicOn)music.play().catch(()=>{})}
  state=s
+ $('quit').disabled=s.busy
  if(s.busy)step=''
  const st=s.busy?s.stage:step||s.stage
  const map={
@@ -212,5 +213,15 @@ $('next').onclick=()=>send('continue',{ticket:state.ticket})
 $('retry').onclick=()=>{play();send('retry')}
 $('resume').onclick=()=>{play();send('resume')}
 $('stop').onclick=()=>send('stop')
-refresh();setInterval(()=>{if(!busy)refresh()},1000)
+$('quit').onclick=async()=>{
+ if(state.busy||busy)return
+ try{
+  const r=await fetch('./',{method:'POST',body:JSON.stringify({action:'quit'})})
+  if(!r.ok)return warn('Сначала остановите перенос и дождитесь завершения запроса.')
+  clearInterval(timer);music.pause();sound.pause()
+  document.querySelector('main').innerHTML='<h1>Playlist Move закрыт</h1><p>Данные сохранены. Теперь можно закрыть окно.</p>'
+  window.close()
+ }catch{warn('Приложение уже закрыто. Можно закрыть окно.')}
+}
+refresh();const timer=setInterval(()=>{if(!busy)refresh()},1000)
 </script></html>

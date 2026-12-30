@@ -91,6 +91,7 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.click('#approve')
  page.click('#apply')
  page.locator('#next').wait_for()
+ assert page.is_disabled('#quit')
  assert 'Test Channel @test (UCtest)' in page.inner_text('#prompt')
  api.get_account_info.assert_not_called()
  api.create_playlist.assert_not_called()
@@ -100,6 +101,7 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.click('#approve')
  page.click('#apply')
  page.locator('#next').wait_for()
+ assert page.is_disabled('#quit')
  page.locator('#next').dblclick()
  page.locator('#links a').wait_for()
  api.add_playlist_items.assert_called_once_with('test',['valid','new','abcdefghijk'])
@@ -116,6 +118,7 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.locator('#client').set_input_files(dict(name='client.json',mimeType='application/json',buffer=b'{"installed":{"client_id":"xyz.apps.googleusercontent.com","client_secret":"fake"}}'))
  page.click('#apply')
  page.locator('#next').wait_for()
+ assert page.is_disabled('#quit')
  page.click('#next')
  page.wait_for_function("state.stage==='review' && state.error && !state.busy",timeout=14000)
  assert '2 из 3' in page.inner_text('#msg')
@@ -123,6 +126,8 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  assert page.locator('#writeList a').count()==1
  api.add_playlist_items.assert_called_with('test',['abcdefghijk'])
  assert sum(call.args[0]=='POST' for call in requests.request.call_args_list)==1
+ page.click('#quit')
+ assert d.quitting.wait(3)
  assert not errors,errors
  print('GUI smoke passed')
  browser.close()

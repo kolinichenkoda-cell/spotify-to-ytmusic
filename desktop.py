@@ -12,6 +12,7 @@ from writer import Writer, WriteError
 
 state = dict(stage='start', ticket='', hits=0, total=0, missing=0, repeats=0, sample=[], busy=False, message='Вставьте ссылку на плейлист Spotify', wait='', ready=False,
              report=False, links=[], percent=0, error=False, google='')
+quitting = threading.Event()
 gate = threading.Event()
 stop = threading.Event()
 lock = threading.Lock()
@@ -278,6 +279,12 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, KeyError):
             return self.send_error(400)
         with lock:
+            if quitting.is_set():
+                return self.send_error(409)
+            if action=='quit' and not state['busy']:
+                self.send(b'{}','application/json')
+                quitting.set()
+                return
             if action in ('sound','music'):
                 pref=Path('mute' if action=='sound' else 'music-muted')
                 pref.touch() if data.get('mute') else pref.unlink(missing_ok=True)
@@ -324,18 +331,34 @@ if __name__=='__main__':
     if sys.platform=='win32':
         import msvcrt
         mutex=open('active.lock','a+b')
-        try:
-            msvcrt.locking(mutex.fileno(),msvcrt.LK_NBLCK,1)
-        except OSError:
-            Path('reopen').touch()
-            sys.exit()
+        import ctypes
+        marker=Path('runtime.version')
+        while True:
+            try:
+                mutex.seek(0)
+                msvcrt.locking(mutex.fileno(),msvcrt.LK_NBLCK,1)
+                break
+            except OSError:
+                if marker.exists() and marker.read_text()=='2.7':
+                    Path('reopen').touch()
+                    sys.exit()
+                result=ctypes.windll.user32.MessageBoxW(0,
+                    'Предыдущая версия ещё работает. Закройте её окна и подождите три минуты либо перезагрузите ПК. Затем нажмите «Повторить». Перенос и кэш не удаляются.',
+                    'Playlist Move 2.7', 5 | 48)
+                if result!=4:
+                    sys.exit()
+        marker.write_text('2.7')
     with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server:
         host='127.0.0.1:'+str(server.server_port)
         server.timeout=1
         launch('http://'+host+key)
-        while time.monotonic()-last_seen<180 or (state['busy'] and not state['wait']):
+        while not quitting.is_set() and (time.monotonic()-last_seen<180 or (state['busy'] and not state['wait'])):
             server.handle_request()
             if Path('reopen').exists():
                 Path('reopen').unlink(missing_ok=True)
                 last_seen=time.monotonic()
                 launch('http://'+host+key)
+
+    if sys.platform=='win32':
+        marker.unlink(missing_ok=True)
+        mutex.close()
