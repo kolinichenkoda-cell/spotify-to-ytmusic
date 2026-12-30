@@ -1,0 +1,145 @@
+import argparse
+import csv
+import getpass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import time
+import unicodedata
+import zipfile
+
+def documents(path):
+    pattern = r'(yourlibrary|collection|playlist[s]?\d*)\.json'
+    def valid(name):
+        return re.fullmatch(pattern, Path(name).name.replace(' ', ''), re.I)
+    if path.is_dir():
+        for f in sorted(path.rglob('*')):
+            if f.is_file() and valid(f.name):
+                yield json.loads(f.read_bytes())
+    elif zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as z:
+            for name in sorted(z.namelist()):
+                if valid(name):
+                    yield json.loads(z.read(name))
+    else:
+        yield json.loads(path.read_bytes())
+
+def playlists(path):
+    for data in documents(path):
+        if 'tracks' in data:
+            yield 'Любимые треки', [(t.get('track'), t.get('artist')) for t in data['tracks']]
+        for p in data.get('playlists', []):
+            tracks = [item.get('track') or {} for item in p['items']]
+            yield p['name'], [(t.get('trackName'), t.get('artistName')) for t in tracks]
+
+def norm(s):
+    return ' '.join(re.findall(r'\w+', unicodedata.normalize('NFKC', s or '').casefold()))
+
+def match(api, title, artist):
+    results = api.search(f'{artist} {title}', filter='songs', limit=10)
+    for song in results:
+        if (song.get('videoId') and norm(title) == norm(song.get('title'))
+                and norm(artist) in [norm(a.get('name')) for a in song.get('artists', [])]):
+            return song['videoId']
+    return ''
+
+def connect(write):
+    from ytmusicapi import YTMusic, OAuthCredentials, setup_oauth
+    if not write:
+        return YTMusic()
+    client = Path('client.json')
+    if not client.exists():
+        creds = [input('Google Client ID: ').strip(), getpass.getpass('Client secret: ').strip()]
+        client.write_text(json.dumps(creds))
+    creds = json.loads(client.read_text())
+    if not Path('oauth.json').exists():
+        setup_oauth(*creds, filepath='oauth.json', open_browser=True)
+    return YTMusic('oauth.json', oauth_credentials=OAuthCredentials(*creds))
+
+def upload(api, db, key, name, ids):
+    row = db.execute('SELECT pid FROM lists WHERE k=?', (key,)).fetchone()
+    if row:
+        pid = row[0]
+        existing = {x.get('videoId') for x in api.get_playlist(pid, limit=None)['tracks']}
+        ids = [v for v in ids if v not in existing]
+    else:
+        pid = api.create_playlist(name[:140], 'Spotify', privacy_status='PRIVATE')
+        if not isinstance(pid, str) or not pid:
+            raise RuntimeError('YouTube не создал плейлист')
+        db.execute('INSERT INTO lists VALUES (?,?)', (key, pid))
+        existing = set()
+    print('https://music.youtube.com/playlist?list=' + pid, flush=True)
+    for i in range(0, len(ids), 50):
+        batch = ids[i:i+50]
+        response = api.add_playlist_items(pid, batch)
+        if not isinstance(response, dict) or 'SUCCEEDED' not in response.get('status', ''):
+            raise RuntimeError('YouTube не подтвердил добавление. Повторите позже.')
+        print('Добавлено', i + len(batch), '/', len(ids), flush=True)
+        time.sleep(1)
+
+def safe(value):
+    return "'" + value if value and value.lstrip().startswith(('=', '+', '-', '@')) else value
+
+def run(api, groups, write):
+    db = sqlite3.connect('progress.db', isolation_level=None)
+    db.executescript('CREATE TABLE IF NOT EXISTS songs(k TEXT PRIMARY KEY,v TEXT);'
+                     'CREATE TABLE IF NOT EXISTS lists(k TEXT PRIMARY KEY,pid TEXT);')
+    with open('report.csv', 'w', encoding='utf-8-sig', newline='') as out:
+        report = csv.writer(out, delimiter=';')
+        report.writerow(['Плейлист','Трек','Исполнитель','Поиск','YouTube Music'])
+        for index, (name, tracks) in enumerate(groups):
+            print(name, len(tracks), flush=True)
+            ids = {}
+            for n, (title, artist) in enumerate(tracks, 1):
+                vid = ''
+                status = 'Нет данных или не песня'
+                if norm(title) and norm(artist):
+                    k = json.dumps([title, artist])
+                    row = db.execute('SELECT v FROM songs WHERE k=?', (k,)).fetchone()
+                    if row:
+                        vid = row[0]
+                    else:
+                        vid = match(api, title, artist)
+                        db.execute('INSERT INTO songs VALUES (?,?)', (k, vid))
+                        time.sleep(0.6)
+                    status = 'Проверить вручную'
+                    if vid:
+                        status = 'Повтор' if vid in ids else 'Найдено'
+                        ids[vid] = None
+                report.writerow([safe(name), safe(title), safe(artist), status,
+                                 'https://music.youtube.com/watch?v='+vid if vid else ''])
+                if n % 25 == 0:
+                    out.flush()
+                    print(n, '/', len(tracks), flush=True)
+            print('Уникальных совпадений', len(ids))
+            out.flush()
+            if write:
+                values = list(ids)
+                for start in range(0, len(values), 4000):
+                    suffix = f' ({start//4000+1})' if len(values)>4000 else ''
+                    key = hashlib.sha256(json.dumps([index,name,tracks,start]).encode()).hexdigest()
+                    upload(api, db, key, name[:125]+suffix, values[start:start+4000])
+    db.close()
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description='Spotify → YouTube Music')
+    parser.add_argument('archive', type=Path)
+    parser.add_argument('--apply', action='store_true', help='создать приватные плейлисты')
+    args = parser.parse_args()
+    groups = list(playlists(args.archive))
+    if not any(t for _, t in groups):
+        parser.error('Нужны YourLibrary.json или Playlist1.json из архива данных аккаунта Spotify')
+    print('Списков:', len(groups), 'Позиций:', sum(len(t) for _,t in groups))
+    run(connect(args.apply), groups, args.apply)
+    print('Готово. Результаты поиска в report.csv')
+
+if __name__ == '__main__':
+    try:
+        main()
+    except KeyboardInterrupt:
+        print('Остановлено. Для продолжения повторите запуск.')
+        raise SystemExit(1)
