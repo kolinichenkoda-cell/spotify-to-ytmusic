@@ -36,15 +36,46 @@ def playlists(path):
             yield p['name'], [(t.get('trackName'), t.get('artistName')) for t in tracks]
 
 def norm(s):
-    return ' '.join(re.findall(r'\w+', unicodedata.normalize('NFKC', s or '').casefold()))
+    clean = unicodedata.normalize('NFKC', s or '').casefold().strip()
+    return ' '.join(re.findall(r'\w+', clean)) or clean
 
-def match(api, title, artist):
-    results = api.search(f'{artist} {title}', filter='songs', limit=10)
-    for song in results:
-        if (song.get('videoId') and norm(title) == norm(song.get('title'))
-                and norm(artist) in [norm(a.get('name')) for a in song.get('artists', [])]):
-            return song['videoId']
-    return ''
+
+def artist_keys(s):
+    clean = norm(s).replace('ё','е')
+    table = str.maketrans(dict(zip('абвгдежзийклмнопрстуфхцчшщъыьэюя',
+        'a b v g d e zh z i y k l m n o p r s t u f kh ts ch sh shch _ y _ e yu ya'.split())))
+    latin = clean.translate(table).replace('_','')
+    return {clean, latin} - {''}
+
+
+def base_title(s):
+    clean = re.sub(r'(?i)\s*(?:[-–—]|[(\[])\s*(?:(?:19|20)\d\d\s+)?remaster(?:ed)?(?:\s+(?:19|20)\d\d)?[)\]]?\s*$', '', s or '')
+    clean = re.sub(r'(?i)\s*[(\[]\s*(?:feat\.?|ft\.?|featuring)\s+[^)\]]+[)\]]\s*$', '', clean)
+    return clean.strip() or s or ''
+
+
+def choose(songs, title, artist, expanded=False):
+    fallback = ''
+    for song in songs:
+        vid = song.get('videoId')
+        other = song.get('title')
+        names = [a.get('name') for a in (song.get('artists') or [])]
+        if not vid or not other:
+            continue
+        if norm(title) == norm(other) and any(norm(artist)==norm(a) for a in names):
+            return vid
+        if expanded and not fallback:
+            same_title = norm(base_title(title)).replace('ё','е') == norm(base_title(other)).replace('ё','е')
+            if same_title and any(artist_keys(artist) & artist_keys(a) for a in names):
+                fallback = vid
+    return fallback
+
+
+def match(api, title, artist, expanded=False):
+    query = f'{base_title(title)} {artist}' if expanded else f'{artist} {title}'
+    results = api.search(query, filter='songs', limit=30 if expanded else 10)
+    return choose(results, title, artist, expanded)
+
 
 def connect(write):
     from ytmusicapi import YTMusic, OAuthCredentials, setup_oauth
@@ -84,7 +115,8 @@ def upload(api, db, key, name, ids, log=print):
 def safe(value):
     return "'" + value if value and value.lstrip().startswith(('=', '+', '-', '@')) else value
 
-def run(api, groups, write, log=print, account=None, preserve_report=False):
+def run(api, groups, write, log=print, account=None, preserve_report=False, retry=False):
+    searched = set()
     db = sqlite3.connect('progress.db', isolation_level=None)
     try:
         db.executescript('CREATE TABLE IF NOT EXISTS songs(k TEXT PRIMARY KEY,v TEXT);'
@@ -101,13 +133,14 @@ def run(api, groups, write, log=print, account=None, preserve_report=False):
                     if norm(title) and norm(artist):
                         k = json.dumps([title, artist])
                         row = db.execute('SELECT v FROM songs WHERE k=?', (k,)).fetchone()
-                        if row:
+                        if row and (row[0] or not retry or k in searched):
                             vid = row[0]
                         else:
                             if preserve_report:
                                 raise RuntimeError('Список изменился. Выполните поиск заново.')
-                            vid = match(api, title, artist)
-                            db.execute('INSERT INTO songs VALUES (?,?)', (k, vid))
+                            vid = match(api, title, artist, expanded=retry)
+                            searched.add(k)
+                            db.execute('INSERT OR REPLACE INTO songs VALUES (?,?)', (k, vid))
                             time.sleep(0.6)
                         status = 'Проверить вручную'
                         if vid:

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 folder=$(mktemp -d)
-cp desktop.py window.html dj.png effect.wav circus.ogg spotify_link.py transfer.py setup.nsi "$folder/"
+cp desktop.py remaining.py window.html dj.png effect.wav circus.ogg spotify_link.py transfer.py setup.nsi "$folder/"
 (
 cd "$folder"
 curl -fsSL https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip -o python.zip

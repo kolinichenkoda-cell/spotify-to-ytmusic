@@ -92,8 +92,8 @@ def work(action, data):
                 raise ValueError('Нет треков. Выберите архив данных аккаунта Spotify или другую ссылку.')
             shutil.copyfile(path,'last'+path.suffix)
             Path('last.type').write_text(path.suffix)
-        if action in ('scan','resume'):
-            if action=='resume':
+        if action in ('scan','resume','retry'):
+            if action in ('resume','retry'):
                 state.update(ready=False,report=False,links=[])
                 suffix = Path('last.type').read_text()
                 if suffix not in ('.zip','.json'):
@@ -102,7 +102,7 @@ def work(action, data):
             state.update(percent=0,stage='search',total=sum(len(t) for _,t in groups),
                          title=groups[0][0] if len(groups)==1 else f'Плейлистов: {len(groups)}')
             log('Ищу песни в YouTube Music…')
-            transfer.run(transfer.connect(False),groups,False,log)
+            transfer.run(transfer.connect(False),groups,False,log,retry=action=='retry')
             import csv
             with open('report.csv',encoding='utf-8-sig',newline='') as f:
                 rows=list(csv.DictReader(f,delimiter=';'))
@@ -177,6 +177,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == key+'state':
             last_seen=time.monotonic()
             self.send(json.dumps(dict(state,musicMuted=Path('music-muted').exists(),muted=Path('mute').exists(),saved=Path('last.type').exists())).encode(),'application/json')
+        elif self.path == key+'remaining.html' and state['report'] and not state['busy']:
+            from remaining import checklist
+            self.send(checklist('report.csv'),'application/octet-stream')
         elif self.path == key+'report.csv' and state['report'] and not state['busy']:
             self.send(Path('report.csv').read_bytes(),'text/csv; charset=utf-8')
         else:
@@ -203,7 +206,7 @@ class Handler(BaseHTTPRequestHandler):
             elif action=='stop':
                 stop.set()
                 state['message']='Завершаю текущий запрос…'
-            elif not state['busy'] and (action in ('scan','resume') or action=='apply' and state['ready']):
+            elif not state['busy'] and (action in ('scan','resume') or action=='retry' and state['report'] and state['missing'] or action=='apply' and state['ready']):
                 if action=='apply':
                     cfg=data.get('client',{}).get('installed',{})
                     if not cfg.get('client_id') or not cfg.get('client_secret'):

@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  d.transfer.connect=lambda write:api
  d.youtube=lambda client:api
  file=io.BytesIO()
- with zipfile.ZipFile(file,'w') as z:z.writestr('YourLibrary.json',json.dumps({'tracks':[{'track':'Test','artist':'Singer'}]}))
+ with zipfile.ZipFile(file,'w') as z:z.writestr('YourLibrary.json',json.dumps({'tracks':[{'track':'Test','artist':'Singer'},{'track':'More - Remastered 2011','artist':'Singer'}]}))
  browser=p.chromium.launch(executable_path='/usr/bin/chromium')
  page=browser.new_page()
  page.set_default_timeout(6000)
@@ -50,6 +50,15 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.locator('#archive').set_input_files(dict(name='music.zip',mimeType='application/zip',buffer=file.getvalue()))
  page.locator('#report').wait_for()
  assert page.inner_text('#hits')=='1'
+ assert page.inner_text('#missing')=='1'
+ with page.expect_download() as download:
+  page.click('#rest a')
+ assert 'More - Remastered' in download.value.path().read_text()
+ api.search.return_value=[{'title':'More','artists':[{'name':'Singer'}],'videoId':'new'}]
+ page.click('#retry')
+ page.wait_for_function('state.hits===2 && !state.busy')
+ assert page.inner_text('#missing')=='0'
+ assert api.search.call_count==3
  page.click('#approve')
  page.locator('#client').set_input_files(dict(name='bad.json',mimeType='application/json',buffer=b'{}'))
  assert page.is_disabled('#apply')
@@ -66,7 +75,7 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.locator('#next').wait_for()
  page.locator('#next').dblclick()
  page.locator('#links a').wait_for()
- api.add_playlist_items.assert_called_once_with('test',['valid'])
+ api.add_playlist_items.assert_called_once_with('test',['valid','new'])
  api.create_playlist.assert_called_once()
  page.click('#again')
  assert page.is_visible('#scan')
