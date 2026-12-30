@@ -3,8 +3,10 @@ Name "Playlist Move"
 OutFile "PlaylistMove-Setup.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\PlaylistMove"
-SetCompressor /SOLID lzma
-Page instfiles
+SetCompressor zlib
+!include "MUI2.nsh"
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "Russian"
 AutoCloseWindow true
 Section
  SetOutPath "$INSTDIR"

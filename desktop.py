@@ -9,7 +9,7 @@ if sys.platform == 'win32':
     truststore.inject_into_ssl()
 import transfer, spotify_link
 
-state = dict(busy=False, message='Вставьте ссылку на плейлист Spotify', wait='', ready=False,
+state = dict(stage='start', ticket='', hits=0, total=0, missing=0, repeats=0, sample=[], busy=False, message='Вставьте ссылку на плейлист Spotify', wait='', ready=False,
              report=False, links=[], percent=0, error=False, google='')
 gate = threading.Event()
 stop = threading.Event()
@@ -27,21 +27,21 @@ def log(*args, **kwargs):
     if stop.is_set():
         raise Cancelled()
     text = ' '.join(map(str,args))
-    if text.startswith('https://music.youtube.com/playlist?list='):
+    if re.fullmatch(r'https://music[.]youtube[.]com/playlist[?]list=[a-zA-Z0-9_-]+',text):
         state['links'] = state['links'] + [text]
     match = re.search(r'(\d+)\s*/\s*(\d+)$', text)
     if match:
         state['percent'] = int(100*int(match[1])/max(1,int(match[2])))
-    state['message'] = text
+    state['message'] = text if not text.startswith('https://') else 'Проверяю содержимое плейлиста…'
 
 
 def pause(message):
     gate.clear()
-    state['wait'] = message
+    state.update(wait=message,ticket=secrets.token_hex(12))
     while not gate.wait(.25):
         if stop.is_set():
             raise Cancelled()
-    state.update(wait='',google='')
+    state.update(wait='',google='',ticket='')
     log('Продолжаю…')
 
 
@@ -56,7 +56,12 @@ def youtube(client):
     state['google'] = url
     webbrowser.open(url)
     pause('Войдите в нужный аккаунт Google. Код ' + code['user_code'] + '. После подтверждения нажмите «Продолжить».')
-    token = credentials.token_from_code(code['device_code'])
+    while True:
+        token = credentials.token_from_code(code['device_code'])
+        if token.get('error') not in ('authorization_pending','slow_down'):
+            break
+        state['google'] = url
+        pause('Google ещё не подтвердил вход. Завершите вход и вернитесь сюда.')
     token['expires_at'] = int(time.time()) + token['expires_in']
     return YTMusic(auth=token,oauth_credentials=credentials)
 
@@ -70,7 +75,13 @@ def work(action, data):
             if data.get('archive'):
                 import base64
                 path = Path('import.zip')
+                import zipfile
                 path.write_bytes(base64.b64decode(data['archive'],validate=True))
+                if not zipfile.is_zipfile(path):
+                    raise ValueError('Не удалось открыть ZIP. Выберите исходный архив Spotify.')
+                with zipfile.ZipFile(path) as z:
+                    if sum(i.file_size for i in z.infolist()) > 400_000_000:
+                        raise ValueError('Слишком большой архив. Выберите данные аккаунта без истории прослушиваний.')
             else:
                 path = spotify_link.import_link(url,log,lambda _: pause(
                     'В Edge откройте начало плейлиста. Если нужно, войдите в Spotify. Закройте баннеры и нажмите «Продолжить» здесь.'),True)
@@ -86,30 +97,50 @@ def work(action, data):
                 if suffix not in ('.zip','.json'):
                     raise ValueError('Не удалось прочитать сохранённый список.')
                 groups = list(transfer.playlists(Path('last'+suffix)))
-            state['percent']=0
+            state.update(percent=0,stage='search',total=sum(len(t) for _,t in groups),
+                         title=groups[0][0] if len(groups)==1 else f'Плейлистов: {len(groups)}')
             log('Ищу песни в YouTube Music…')
             transfer.run(transfer.connect(False),groups,False,log)
-            state.update(ready=True,report=True,percent=100,message='Поиск завершён. Проверьте отчёт перед переносом.')
+            import csv
+            with open('report.csv',encoding='utf-8-sig',newline='') as f:
+                rows=list(csv.DictReader(f,delimiter=';'))
+            hits=sum(row['Поиск']=='Найдено' for row in rows)
+            repeats=sum(row['Поиск']=='Повтор' for row in rows)
+            state.update(ready=hits>0,report=True,percent=100,stage='review',hits=hits,repeats=repeats,
+                         missing=len(rows)-hits-repeats,sample=[list(row.values())[1:4] for row in rows[:8]],
+                         message='Поиск завершён.' if hits else 'Совпадений нет. Проверьте отчёт и выберите другой список.')
         elif action=='apply':
             api = youtube(data['client'])
-            state.update(links=[],percent=0)
+            state.update(stage='confirm')
+            info=api.get_account_info()
+            identity=' '.join(filter(None,[info.get('accountName'),info.get('channelHandle')]))
+            if not identity:
+                raise ValueError('Не удалось определить канал YouTube. Проверьте, что канал создан.')
+            pause(f'Канал YouTube Music — {identity}. Перенести треки в приватные плейлисты? Всего позиций: {state["hits"]}.')
+            state.update(links=[],percent=0,stage='write')
             transfer.run(api,groups,True,log)
-            state.update(percent=100,message='Готово. Откройте плейлисты ниже.' if state['links'] else 'Совпадений нет. Проверьте отчёт.')
+            state.update(stage='done',ready=False,percent=100,message='Готово. Откройте плейлисты ниже.' if state['links'] else 'Совпадений нет. Проверьте отчёт.')
     except Cancelled:
-        state.update(message='Остановлено. Уже добавленные песни сохранены.')
+        state.update(stage='review' if state['ready'] else 'start',message='Остановлено. Уже добавленные песни сохранены.')
     except Exception as exc:
         text=str(exc)
         if 'CERTIFICATE' in text or 'SSL' in text:
             text='Не удалось проверить сертификат. Проверьте дату и обновления Windows или попробуйте другую сеть.'
         elif isinstance(exc,PermissionError):
             text='Закройте report.csv и повторите попытку.'
+        elif isinstance(exc, json.JSONDecodeError):
+            text='Не удалось прочитать данные. Проверьте архив Spotify и подключение.'
+        elif state['stage']=='write':
+            text='Запись прервалась. Проверьте интернет и повторите вход в тот же канал. Уже добавленные песни будут сверены.'
+        elif state['stage']=='confirm':
+            text='Не удалось проверить канал. Убедитесь, что у вас есть канал YouTube, и повторите вход.'
         elif action=='apply':
             text='Ошибка Google или YouTube Music. Проверьте тип клиента, тестового пользователя и подтверждение входа. Повторите позже. ('+type(exc).__name__+')'
         elif not isinstance(exc, ValueError):
             text='Проверьте подключение, наличие Microsoft Edge и доступ к плейлисту. Можно выбрать ZIP Spotify. ('+type(exc).__name__+')'
-        state.update(message=text[:400],error=True)
+        state.update(stage='review' if state['ready'] else 'start',message=text[:400],error=True)
     finally:
-        state.update(wait='',google='',busy=False)
+        state.update(wait='',google='',busy=False,ticket='')
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -132,9 +163,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path == key:
             self.send((ROOT/'window.html').read_bytes(),'text/html; charset=utf-8')
+        elif self.path == key+'effect.wav':
+            self.send((ROOT/'effect.wav').read_bytes(),'audio/wav')
+        elif self.path == key+'dj.png':
+            self.send((ROOT/'dj.png').read_bytes(),'image/png')
         elif self.path == key+'state':
             last_seen=time.monotonic()
-            self.send(json.dumps(dict(state,saved=Path('last.type').exists())).encode(),'application/json')
+            self.send(json.dumps(dict(state,muted=Path('mute').exists(),saved=Path('last.type').exists())).encode(),'application/json')
         elif self.path == key+'report.csv' and state['report'] and not state['busy']:
             self.send(Path('report.csv').read_bytes(),'text/csv; charset=utf-8')
         else:
@@ -146,14 +181,28 @@ class Handler(BaseHTTPRequestHandler):
         size=int(self.headers.get('Content-Length',0))
         if not 0<size<100_000_000:
             return self.send_error(413)
-        data=json.loads(self.rfile.read(size))
-        action=data['action']
+        try:
+            data=json.loads(self.rfile.read(size))
+            action=data['action']
+        except (ValueError, TypeError, KeyError):
+            return self.send_error(400)
         with lock:
-            if action=='continue':
+            if action=='sound':
+                Path('mute').touch() if data.get('mute') else Path('mute').unlink(missing_ok=True)
+            elif action=='continue' and state['wait'] and state['ticket'] and data.get('ticket')==state['ticket']:
+                state['ticket']=''
                 gate.set()
             elif action=='stop':
                 stop.set()
+                state['message']='Завершаю текущий запрос…'
             elif not state['busy'] and (action in ('scan','resume') or action=='apply' and state['ready']):
+                if action=='apply':
+                    cfg=data.get('client',{}).get('installed',{})
+                    if not cfg.get('client_id') or not cfg.get('client_secret'):
+                        return self.send_error(400)
+                else:
+                    state.update(ready=False,report=False,links=[],hits=0)
+                state['stage']='auth' if action=='apply' else 'source'
                 stop.clear()
                 state.update(busy=True,error=False,percent=0,message='Подключаюсь…')
                 threading.Thread(target=work,args=(action,data),daemon=True).start()
@@ -162,13 +211,39 @@ class Handler(BaseHTTPRequestHandler):
         self.send(b'{}','application/json')
 
 
+def launch(url):
+    import subprocess
+    for var in ('ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA'):
+        if os.environ.get(var):
+            edge=Path(os.environ[var])/'Microsoft/Edge/Application/msedge.exe'
+            if edge.is_file():
+                try:
+                    subprocess.Popen([str(edge),'--app='+url,'--window-size=1060,810'])
+                    return
+                except OSError:
+                    pass
+    webbrowser.open(url)
+
+
 if __name__=='__main__':
     folder=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'PlaylistMoveData'
     folder.mkdir(exist_ok=True)
     os.chdir(folder)
+    if sys.platform=='win32':
+        import msvcrt
+        mutex=open('active.lock','a+b')
+        try:
+            msvcrt.locking(mutex.fileno(),msvcrt.LK_NBLCK,1)
+        except OSError:
+            Path('reopen').touch()
+            sys.exit()
     with ThreadingHTTPServer(('127.0.0.1',0),Handler) as server:
         host='127.0.0.1:'+str(server.server_port)
         server.timeout=1
-        webbrowser.open('http://'+host+key)
+        launch('http://'+host+key)
         while time.monotonic()-last_seen<180 or (state['busy'] and not state['wait']):
             server.handle_request()
+            if Path('reopen').exists():
+                Path('reopen').unlink(missing_ok=True)
+                last_seen=time.monotonic()
+                launch('http://'+host+key)

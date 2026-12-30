@@ -1,47 +1,153 @@
-<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Перенос музыки</title>
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playlist Move • Переезд музыки</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#eff2f6;color:#182537;font:16px/1.5 'Segoe UI',Arial,sans-serif}main{width:min(700px,94%);margin:5vh auto}header{display:flex;gap:15px;align-items:center}svg{background:#192638;border-radius:16px;padding:10px}h1{font-size:clamp(21px,4vw,30px);letter-spacing:-1px;margin:0}h2{font-size:19px;margin:0 0 12px}p{margin:5px 0 16px;color:#516071}section{background:white;padding:24px;border-radius:18px;margin:18px 0;box-shadow:0 3px 12px #1f344008}input,button,.btn{font:inherit;border:0;border-radius:10px;padding:11px 16px}input{border:1px solid #bac5cd;width:100%;margin-bottom:12px}button,.btn{display:inline-block;background:#e9eff5;cursor:pointer;font-weight:600;color:#223447;text-decoration:none}button:hover,.btn:hover{filter:brightness(.94)}.go{background:#12624d;color:white}button:disabled{opacity:.5;cursor:default}.row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}progress{width:100%;height:11px;accent-color:#167960;margin:12px 0}a{color:#145f85}small{color:#526374}#msg{overflow-wrap:anywhere}#links a{display:block;margin-top:10px}summary{cursor:pointer;color:#145f85;margin-bottom:10px}li{margin:6px 0}[hidden]{display:none!important}#wait{background:#fff2cf;border-radius:10px;padding:13px;margin-bottom:12px}#wait p{color:#533e10}
+*{box-sizing:border-box}body{margin:0;background:#151518;color:#f8f7ef;font:16px/1.5 "Segoe UI",Arial,sans-serif;--acid:#c1fa48;--muted:#b8b8c0;--ink:#19191c}main{width:min(940px,94%);margin:auto;padding:25px 0}
+header,nav,.row,.stats{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:25px}header strong{letter-spacing:-1px;font-size:22px}header span{background:var(--acid);color:var(--ink);padding:3px 9px;border-radius:8px;margin-right:9px}
+nav{justify-content:space-between;gap:6px;margin-bottom:15px}nav div{color:var(--muted);font-weight:600;font-size:14px;flex:1;border-top:3px solid #414145;padding:10px 0 0}nav .on{border-color:var(--acid);color:var(--acid)}
+article{display:grid;grid-template-columns:31% 1fr;min-height:465px;border-radius:26px;background:#242428;overflow:hidden}
+aside{background:linear-gradient(140deg,#d9caff,#a38af6);position:relative;color:#211b36;padding:30px 22px;isolation:isolate;overflow:hidden}
+aside:before{content:'';position:absolute;width:400px;height:400px;border-radius:50%;background:repeating-radial-gradient(#272431 0 4px,#393444 5px 6px);bottom:-112px;left:-50px;z-index:-1}
+aside img{width:99%;position:absolute;bottom:10px;left:0;transform:rotate(-5deg);filter:drop-shadow(3px 10px 0 #18141f44)}
+aside b{font:800 12px/1.4 Arial;letter-spacing:2px}aside p{font-size:23px;line-height:1.18;font-weight:750;letter-spacing:-.6px;color:inherit;margin:14px 0 0}
+section{padding:clamp(22px,4vw,44px);min-width:0}h1{font-size:clamp(25px,3vw,34px);line-height:1.12;letter-spacing:-1px;margin:0 0 16px}p,small,footer{color:var(--muted)}p{margin:0 0 20px}footer{font-size:13px;text-align:center;margin-top:18px}
+button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}button,.btn{background:#39393f;color:#fff;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}button:hover,.btn:hover{filter:brightness(1.13)}button:disabled{opacity:.48;cursor:default}.go{background:var(--acid);color:var(--ink)}.wide{width:100%;text-align:center}input{width:100%;background:#161619;color:#fff;border:1px solid #56565d;margin:7px 0 12px}input:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--acid);outline-offset:2px}label{font-weight:600;font-size:14px}a{color:var(--acid)}.quiet{font-size:14px;padding:9px 12px}details{margin-top:18px}summary{cursor:pointer;color:#d7caff;padding:6px 0}
+#msg,#warn{overflow-wrap:anywhere;margin:12px 0;border-radius:10px;background:#39393e;padding:12px}#warn,#msg.err{color:#ffcfb3;background:#482e29}progress{width:100%;accent-color:var(--acid);height:16px;margin:12px 0}
+[hidden]{display:none!important}.row{margin-top:14px}.stats{margin:12px 0}.stats div{flex:1;font-size:13px;color:#c7c6cd}.stats b{display:block;font-size:26px;color:var(--acid)}
+#sample{max-height:165px;overflow:auto;font-size:14px}#sample div{padding:7px 0;border-top:1px solid #45454a;overflow-wrap:anywhere}
+#links a{display:block;padding:8px}#guide{background:#323238;border-radius:12px;padding:16px;margin:12px 0}#guide p{color:white;margin:6px 0}#guide small{display:block}#report{display:inline-block;margin:12px 0}#wait{white-space:pre-line}#name{overflow-wrap:anywhere}#sound{font-size:14px;border-radius:24px}#sound[aria-pressed=true]{color:var(--acid)}
+@media(max-width:730px){article{display:block}aside{height:124px;padding:18px;width:100%}aside img{width:119px;left:auto;right:6px;bottom:0}aside p{font-size:17px;margin-top:4px;width:62%}aside:before{left:auto;right:-105px;bottom:-270px}nav div{font-size:12px}header strong{font-size:19px}#sound{padding:9px}main{padding-top:14px}}
 </style>
-<main><header><svg width="56" height="56" viewBox="0 0 36 36"><path fill="none" stroke="#7ce4bc" stroke-width="4" stroke-linejoin="round" d="M10 26V9L29 5V22"/><g fill="#7ce4bc"><ellipse cx="6" cy="26" rx="6" ry="5"/><ellipse cx="25" cy="22" rx="6" ry="5"/></g></svg><div><small>ПЕРЕНОС МУЗЫКИ</small><h1>Spotify → YouTube Music</h1></div></header>
-<section><h2>1. Выберите музыку</h2>
-<input aria-label="Ссылка Spotify" id="url" placeholder="https://open.spotify.com/playlist/…" type="url">
-<div class="row"><button class="go" id="scan">Найти треки</button><button id="zip">Выбрать ZIP Spotify</button><input hidden id="archive" type="file" accept=".zip"><button hidden id="resume">Продолжить со списком</button></div>
-</section>
-<section aria-live="polite"><strong id="msg">Подключаюсь…</strong><progress id="bar" value="0" max="100"></progress>
-<div hidden id="wait"><p id="prompt"></p><a id="login" target="_blank" rel="noreferrer">Открыть Google</a> <button id="next" class="go">Продолжить</button></div>
-<div class="row"><button hidden id="stop">Остановить</button><a hidden class="btn" id="report" href="report.csv" download="report.csv">Скачать отчёт</a></div><div id="links"></div></section>
-<section><h2>2. Создайте приватный плейлист</h2><p>Сначала проверьте отчёт. Пропуски и повторы не попадут в плейлист.</p>
-<details><summary>Как получить файл настроек Google?</summary><ol>
-<li>В <a href="https://console.cloud.google.com/" target="_blank" rel="noreferrer">Google Cloud</a> создайте проект. В APIs &amp; Services → Library включите YouTube Data API v3.</li>
-<li>В Google Auth Platform → Branding укажите имя приложения и почту. Выберите External. В Audience → Test users добавьте свой адрес.</li>
-<li>В Data Access добавьте разрешение https://www.googleapis.com/auth/youtube. Оно даёт доступ к управлению аккаунтом YouTube.</li>
-<li>В Clients → Create client выберите TVs and Limited Input devices. Скачайте JSON клиента и выберите его ниже. Не пересылайте этот файл.</li></ol></details>
+<main>
+<header><strong><span>♫</span>Playlist Move</strong><button id="sound" aria-pressed="true">Звуки включены</button></header>
+<nav><div>01 Музыка</div><div>02 Проверка</div><div>03 Google</div><div>04 Перенос</div></nav>
+<article>
+<aside><b>DJ ВАДИМ</b><p id="joke">Чемодан не нужен. Берём только треки.</p><img src="dj.png" alt="Вадим в наушниках"></aside>
+<section>
+<h1 id="title">Откуда берём музыку?</h1>
+<div role="status" id="msg" hidden></div><div role="alert" id="warn" hidden></div>
+<div id="start">
+<p>В Spotify откройте плейлист. Нажмите «•••» → «Поделиться» → «Копировать ссылку». Вставьте её сюда.</p>
+<label for="url">Ссылка на плейлист Spotify</label>
+<input id="url" type="url" placeholder="https://open.spotify.com/playlist/…" autocomplete="off">
+<button class="go wide" id="scan">Найти треки в YouTube Music →</button>
+<div class="row"><button id="resume" hidden>Продолжить с сохранённым списком</button></div>
+<details><summary>У меня есть архив Spotify</summary><p>Выберите ZIP из письма Spotify с данными аккаунта. Распаковывать его не нужно. Размер до 70 МБ.</p>
+<button id="zip">Выбрать ZIP</button><input hidden id="archive" type="file" accept=".zip"></details>
+</div>
+<div hidden id="working">
+<p id="hint"></p><progress id="bar" max="100"></progress>
+<div id="wait" hidden><p id="prompt"></p><a id="login" target="_blank" rel="noreferrer">Снова открыть Google</a><div class="row"><button class="go" id="next">Продолжить</button></div></div>
+<div class="row"><button id="stop">Остановить</button></div>
+</div>
+<div hidden id="review">
+<strong id="name"></strong>
+<div class="stats"><div><b id="hits"></b>К переносу</div><div><b id="missing"></b>Пропуски</div><div><b id="repeats"></b>Повторы</div></div>
+<small>Сверьте первые совпадения. Версии песен могут отличаться. Пропуски и повторы не добавятся.</small>
+<div id="sample"></div><a id="report" href="report.csv" download="report.csv">Скачать полный отчёт CSV</a>
+<div class="row"><button class="go" id="approve">Всё верно, дальше →</button><button id="reset">Другой список</button></div>
+</div>
+<div hidden id="auth">
+<p>Для записи в YouTube Music нужен файл клиента Google. Если он уже есть, выберите его ниже.</p>
+<div id="guide"><small id="part"></small><p id="instruction"></p><a id="cloud" target="_blank" rel="noreferrer">Открыть Google Cloud ↗</a><div class="row"><button class="quiet" id="prev">Назад</button><button class="quiet" id="more">Готово, дальше →</button></div></div>
 <label for="client">Файл клиента Google (.json)</label><input id="client" type="file" accept=".json">
-<button class="go" id="apply" disabled>Войти в Google и перенести</button></section>
-<small>Обработка идёт на этом компьютере. Названия и исполнители отправляются в YouTube Music для поиска. Оставьте вкладку открытой до завершения.</small></main>
+<small>Вы даёте приложению право управлять YouTube. Секрет клиента используется локально. Никому не отправляйте файл.</small>
+<div class="row"><button class="go" id="apply" disabled>Войти в Google →</button><button id="back">К трекам</button></div></div>
+<div id="done" hidden><p>Плейлисты приватные. Проверьте результат в YouTube Music.</p><div id="links"></div><button id="again">Ещё один плейлист</button></div>
+</section></article>
+<footer>Spotify → YouTube Music · Оставьте окно открытым до конца переноса</footer>
+</main>
 <script>
 const $=id=>document.getElementById(id)
+let step='',state={},busy=false,client=null,last='',loaded=false,seq=0
+const sound=new Audio('effect.wav')
+let enabled=true
+function label(){ $('sound').textContent=enabled?'♫ Звуки включены':'Звуки выключены';$('sound').setAttribute('aria-pressed',enabled)}
+function play(rate=1){if(!enabled)return;sound.volume=.32;sound.playbackRate=rate;sound.currentTime=0;sound.play().catch(()=>{})}
+label()
+$('sound').onclick=()=>{enabled=!enabled;fetch('./',{method:'POST',body:JSON.stringify({action:'sound',mute:!enabled})}).catch(()=>{});label();if(enabled)play();else sound.pause()}
+const guide=[
+['Создайте проект в Google Cloud. Вверху нажмите на название проекта → New project. Назовите его Playlist Move и выберите созданный проект.','projectcreate'],
+['На странице YouTube Data API v3 проверьте название проекта и нажмите Enable. Если уже есть Manage, переходите дальше.','apis/library/youtube.googleapis.com'],
+['Откройте Google Auth Platform. Нажмите Get started, укажите Playlist Move, почту, аудиторию External и контактную почту. Завершите настройку.','auth/branding'],
+['В Audience → Test users нажмите Add users. Добавьте адрес Google, где слушаете YouTube Music. Сохраните.','auth/audience'],
+['В Data Access → Add or remove scopes выберите https://www.googleapis.com/auth/youtube и сохраните изменения.','auth/scopes'],
+['Нажмите Create client. Тип — TVs and Limited Input devices. После создания скачайте JSON и выберите его ниже.','auth/clients']]
+let n=0
+function teach(){ $('part').textContent='Настройка Google · '+(n+1)+' из '+guide.length;$('instruction').textContent=guide[n][0];$('cloud').href='https://console.cloud.google.com/'+guide[n][1];$('prev').disabled=!n;$('more').hidden=n===guide.length-1}
+teach();$('prev').onclick=()=>{n--;teach()};$('more').onclick=()=>{n++;teach()}
+function warn(t=''){$('warn').hidden=!t;$('warn').textContent=t}
+function show(id){for(const k of ['start','working','review','auth','done'])$(k).hidden=id!==k}
+function render(s){
+ if(!loaded){enabled=!s.muted;label()}
+ state=s
+ const st=s.busy?s.stage:step||s.stage
+ const map={
+ start:[0,'Откуда берём музыку?','Чемодан не нужен. Берём только треки.'],
+ source:[0,'Открываем Spotify','Вадим на связи. Жду список.'],
+ search:[1,'Ищем совпадения','Так, кто тут заказал диджея?'],
+ review:[1,'Проверьте треки','Проверяем, не затесалось ли караоке.'],
+ auth:[2,'Подключите Google','Пароль мне не нужен. Честное диджейское.'],
+ confirm:[3,'Проверьте канал','Последняя сверка перед стартом.'],
+ write:[3,'Переносим музыку','Бас пошёл. Окно не закрываем!'],
+ done:[3,'Музыка переехала!','А теперь можно и потанцевать.']}
+ const [i,title,joke]=map[st]||map.start
+ document.querySelectorAll('nav div').forEach((d,j)=>d.className=j<=i?'on':'')
+ $('title').textContent=title;$('joke').textContent=joke
+ show(s.busy?'working':st)
+ $('msg').hidden=!!s.wait||!(s.busy||s.error||s.message.startsWith('Остановлено')||st==='review'&&!s.hits)
+ $('msg').textContent=s.message;$('msg').className=s.error?'err':''
+ $('resume').hidden=!s.saved
+ $('bar').hidden=!!s.wait
+ if(s.percent)$('bar').value=s.percent;else $('bar').removeAttribute('value')
+ $('hint').textContent=s.wait?'':st==='search'?'Для большой библиотеки это может занять десятки минут. Результаты сохраняются.':st==='source'?'Если откроется Edge, дождитесь загрузки списка и вернитесь сюда.':'Дождитесь окончания операции.'
+ $('wait').hidden=!s.wait;$('prompt').textContent=s.wait
+ $('login').hidden=!s.google;if(s.google)$('login').href=s.google
+ $('next').textContent=st==='confirm'?'Да, перенести в этот канал':st==='auth'?'Я подтвердил вход':'Список открыт, продолжить'
+ $('stop').textContent=st==='confirm'?'Отмена':'Остановить'
+ if(st==='review'){
+ $('name').textContent=s.title+' · '+s.total
+ for(const k of ['hits','missing','repeats'])$(k).textContent=s[k]
+ $('approve').disabled=!s.ready
+ if($('sample').dataset.rev!==JSON.stringify(s.sample)){
+ $('sample').dataset.rev=JSON.stringify(s.sample)
+ $('sample').replaceChildren(...s.sample.map(row=>{let d=document.createElement('div');d.textContent=row.join(' · ');return d}))}}
+ if(st==='done'&&$('links').dataset.rev!==JSON.stringify(s.links)){
+ $('links').dataset.rev=JSON.stringify(s.links)
+ $('links').replaceChildren(...s.links.map((url,i)=>{let a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noreferrer';a.textContent='Открыть плейлист '+(i+1)+' ↗';return a}))}
+ if(loaded&&s.stage!==last&&!s.message.startsWith('Остановлено')&&['review','done','write'].includes(s.stage)&&!s.error)play(s.stage==='done'?.8:1.15)
+ last=s.stage;loaded=true
+}
+async function refresh(){let id=++seq;try{let r=await fetch('state');let s=await r.json();if(id===seq)render(s)}catch{warn('Потеряна связь. Если окно долго было закрыто, снова запустите Playlist Move с рабочего стола.')}}
 async function send(action,extra={}){
- try{const r=await fetch('./',{method:'POST',body:JSON.stringify({action,...extra})});if(!r.ok)throw Error();await refresh()}catch{alert('Не удалось выполнить команду. Проверьте размер файла (до 70 МБ) и запущено ли приложение.')}}
-$('scan').onclick=()=>{if(!$('url').value.trim())return $('url').focus();send('scan',{url:$('url').value})}
+ if(busy)return
+ busy=true;warn();step=''
+ try{const r=await fetch('./',{method:'POST',body:JSON.stringify({action,...extra})});if(!r.ok&&r.status!==409)throw Error();await refresh()}catch{warn('Команда не выполнена. Проверьте выбранный файл и повторите попытку.')}finally{busy=false}}
+$('scan').onclick=()=>{
+ let url=$('url').value.trim()
+ if(!/^https:\/\/open\.spotify\.com\/(?:intl-[\w-]+\/)?playlist\/[a-zA-Z0-9]{22}\/?(?:[?#].*)?$/.test(url)){warn('Нужна ссылка вида https://open.spotify.com/playlist/… Скопируйте ссылку именно на плейлист, а не на песню.');$('url').focus();return}
+ play();send('scan',{url})}
+$('url').onkeydown=e=>{if(e.key==='Enter')$('scan').click()}
+$('url').oninput=()=>warn()
 $('zip').onclick=()=>$('archive').click()
-$('archive').onchange=e=>{let f=e.target.files[0];if(!f)return;e.target.value='';if(f.size>70000000)return alert('Выберите ZIP до 70 МБ');let reader=new FileReader();reader.onload=()=>send('scan',{archive:reader.result.split(',')[1]});reader.readAsDataURL(f)}
-$('apply').onclick=async()=>{let f=$('client').files[0];if(!f)return $('client').click()
-try{let client=JSON.parse(await f.text());if(confirm('После входа приложение добавит найденные песни в приватные плейлисты. Продолжить?'))send('apply',{client})}catch{alert('Выберите JSON клиента из Google Cloud.')}}
-$('next').onclick=()=>send('continue')
-$('resume').onclick=()=>send('resume')
+$('archive').onchange=e=>{let f=e.target.files[0];if(!f)return;e.target.value=''
+ if(!/\.zip$/i.test(f.name)||f.size>70000000||!f.size)return warn('Нужен непустой ZIP Spotify до 70 МБ.')
+ play();let reader=new FileReader();reader.onerror=()=>warn('Не удалось прочитать файл. Скачайте его на компьютер.');reader.onload=()=>send('scan',{archive:reader.result.split(',')[1]});reader.readAsDataURL(f)}
+function change(k){step=k;warn();render(state)}
+$('approve').onclick=()=>change('auth')
+$('back').onclick=()=>change('review')
+$('again').onclick=$('reset').onclick=()=>{client=null;$('apply').disabled=true;$('client').value='';$('url').value='';change('start')}
+$('client').onchange=async e=>{
+ let f=e.target.files[0];client=null;$('apply').disabled=true;warn()
+ if(!f)return
+ try{if(f.size>100000||!f.name.toLowerCase().endsWith('.json'))throw Error()
+ const json=JSON.parse(await f.text()),cfg=json.installed
+ if(!cfg?.client_id?.endsWith('.apps.googleusercontent.com')||!cfg.client_secret||cfg.redirect_uris?.some(u=>u.startsWith('http://localhost')))throw Error()
+ client={installed:{client_id:cfg.client_id,client_secret:cfg.client_secret}};$('apply').disabled=false}
+ catch{warn('Этот файл не подходит. Скачайте JSON клиента типа TVs and Limited Input devices из Google Cloud.');e.target.value=''}}
+$('apply').onclick=()=>{if(client)send('apply',{client})}
+$('next').onclick=()=>send('continue',{ticket:state.ticket})
+$('resume').onclick=()=>{play();send('resume')}
 $('stop').onclick=()=>send('stop')
-async function refresh(){
-try{let s=await (await fetch('state')).json()
-$('msg').textContent=s.message;$('msg').style.color=s.error?'#ad2828':''
-$('bar').value=s.percent;if(s.busy&&!s.percent)$('bar').removeAttribute('value')
-for(let id of ['scan','resume','zip','url','client'])$(id).disabled=s.busy
-$('apply').disabled=!s.ready||s.busy;$('resume').hidden=!s.saved;$('report').hidden=!s.report||s.busy
-$('stop').hidden=!s.busy;$('wait').hidden=!s.wait;$('prompt').textContent=s.wait
-$('login').hidden=!s.google;if(s.google)$('login').href=s.google
-if($('links').dataset.list!==JSON.stringify(s.links)){
-$('links').dataset.list=JSON.stringify(s.links);$('links').replaceChildren()
-s.links.forEach((url,i)=>{let a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noreferrer';a.textContent='Открыть плейлист '+(i+1);$('links').append(a)})}
-}catch{$('msg').textContent='Связь потеряна. Откройте приложение с рабочего стола.'}}
-refresh();setInterval(refresh,1000)
+refresh();setInterval(()=>{if(!busy)refresh()},1000)
 </script></html>
