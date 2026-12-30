@@ -12,7 +12,14 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  api.create_playlist.return_value='test'
  api.add_playlist_items.return_value={'status':'STATUS_SUCCEEDED'}
  d.transfer.connect=lambda write:api
- d.youtube=lambda client:api
+ d.youtube=lambda client:(api,'test-token')
+ import requests
+ original=requests.get
+ def fake_get(url,**kwargs):
+  if url.endswith('/youtube/v3/channels'):
+   return Mock(status_code=200,json=lambda:{'items':[{'id':'UCtest','snippet':{'title':'Test Channel','customUrl':'@test'}}]})
+  return original(url,**kwargs)
+ requests.get=fake_get
  file=io.BytesIO()
  with zipfile.ZipFile(file,'w') as z:z.writestr('YourLibrary.json',json.dumps({'tracks':[{'track':'Test','artist':'Singer'},{'track':'More - Remastered 2011','artist':'Singer'},{'track':'Video','artist':'Singer'}]}))
  browser=p.chromium.launch(executable_path='/usr/bin/chromium')
@@ -74,7 +81,8 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.click('#approve')
  page.click('#apply')
  page.locator('#next').wait_for()
- assert 'Test Channel' in page.inner_text('#prompt')
+ assert 'Test Channel @test (UCtest)' in page.inner_text('#prompt')
+ api.get_account_info.assert_not_called()
  api.create_playlist.assert_not_called()
  page.click('#stop')
  page.locator('#approve').wait_for()

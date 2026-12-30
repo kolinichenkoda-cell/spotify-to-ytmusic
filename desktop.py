@@ -65,7 +65,63 @@ def youtube(client):
     if not token.get('access_token'):
         raise ValueError('Google не подтвердил доступ. Повторите вход и дождитесь подтверждения на странице Google.')
     token['expires_at'] = int(time.time()) + token['expires_in']
-    return YTMusic(auth=token,oauth_credentials=credentials)
+    api = YTMusic(auth=token,oauth_credentials=credentials)
+    return api, token['access_token']
+
+
+class ChannelError(Exception):
+    pass
+
+
+def channel_info(api, access_token):
+    """Use the token from this sign-in, without loading the Music account menu first."""
+    import requests
+    try:
+        r = requests.get('https://www.googleapis.com/youtube/v3/channels',
+                         params={'part':'snippet','mine':'true','maxResults':2},
+                         headers={'Authorization':'Bearer '+access_token},
+                         allow_redirects=False,timeout=20)
+        if r.status_code == 401:
+            raise ChannelError('Google отклонил авторизацию (401). Войдите ещё раз и подтвердите доступ к YouTube.')
+        if r.status_code == 200:
+            items = r.json().get('items')
+            if items == []:
+                raise ChannelError('YouTube не вернул канал для этого входа. При повторном входе выберите профиль с нужным каналом, включая аккаунт бренда, если он есть.')
+            if isinstance(items,list) and len(items)>1:
+                raise ChannelError('Для этого входа найдено несколько каналов. Войдите заново и выберите один канал YouTube.')
+            item=items[0]
+            snippet=item['snippet']
+            name=snippet['title'].strip()
+            handle=snippet.get('customUrl') or ''
+            if name and item['id']:
+                return {'accountName':name, 'channelHandle':handle, 'channelId':item['id']}
+            raise ValueError()
+        if r.status_code==403:
+            error=r.json().get('error',{})
+            reasons={x.get('reason') for x in error.get('errors',[])+error.get('details',[])}
+            if reasons & {'accessNotConfigured','SERVICE_DISABLED'}:
+                message='Включите YouTube Data API v3 в проекте Google Cloud, из которого скачан JSON. Подождите несколько минут и повторите вход.'
+            elif reasons & {'quotaExceeded','dailyLimitExceeded','rateLimitExceeded','RATE_LIMIT_EXCEEDED'}:
+                message='Достигнут лимит YouTube Data API. Повторите после обновления квоты. Повторный поиск песен не требуется.'
+            else:
+                message='YouTube запретил чтение канала (403). Проверьте разрешение YouTube и тестового пользователя в Google Cloud.'
+        elif r.status_code==429:
+            message='Слишком много запросов к YouTube (429). Повторите вход позже.'
+        else:
+            message=f'YouTube не ответил на запрос канала (HTTP {r.status_code}). Повторите вход позже.'
+    except ChannelError:
+        raise
+    except requests.RequestException:
+        message='Не удалось подключиться к YouTube Data API. Проверьте сеть и повторите вход.'
+    except (KeyError,TypeError,ValueError,IndexError,AttributeError):
+        message='YouTube вернул неожиданный ответ при проверке канала. Повторите вход позже.'
+    try:
+        info=api.get_account_info()
+        if info.get('accountName') or info.get('channelHandle'):
+            return info
+    except Exception:
+        pass
+    raise ChannelError(message)
 
 
 def work(action, data):
@@ -99,7 +155,7 @@ def work(action, data):
                 if suffix not in ('.zip','.json'):
                     raise ValueError('Не удалось прочитать сохранённый список.')
                 groups = list(transfer.playlists(Path('last'+suffix)))
-            api = youtube(data['client']) if action=='videos' else transfer.connect(False)
+            api = youtube(data['client'])[0] if action=='videos' else transfer.connect(False)
             state.update(percent=0,stage='search',total=sum(len(t) for _,t in groups),
                          title=groups[0][0] if len(groups)==1 else f'Плейлистов: {len(groups)}')
             log('Ищу музыкальные видео на YouTube…' if action=='videos' else 'Ищу песни в YouTube Music…')
@@ -116,22 +172,25 @@ def work(action, data):
                          missing=len(rows)-hits-repeats,sample=[list(row.values())[1:4] for row in rows[:8]],
                          message='Поиск завершён.' if hits else 'Совпадений нет. Проверьте отчёт и выберите другой список.')
         elif action=='apply':
-            api = youtube(data['client'])
+            api, access_token = youtube(data['client'])
             state.update(stage='confirm',message='Проверяю канал YouTube Music…')
-            info=api.get_account_info()
+            info=channel_info(api,access_token)
             identity=' '.join(filter(None,[info.get('accountName'),info.get('channelHandle')]))
-            if not identity:
-                raise ValueError('Не удалось определить канал YouTube. Проверьте, что канал создан.')
+            account=info.get('channelHandle') or identity
+            if info.get('channelId'):
+                identity += ' (' + info['channelId'] + ')'
             pause(f'Канал YouTube Music — {identity}. Перенести треки в приватные плейлисты? Всего позиций: {state["hits"]}.')
             state.update(links=[],percent=0,stage='write')
-            transfer.run(api,groups,True,log,account=info.get('channelHandle') or identity,
+            transfer.run(api,groups,True,log,account=account,
                          preserve_report=True)
             state.update(stage='done',ready=False,percent=100,message='Готово. Откройте плейлисты ниже.' if state['links'] else 'Совпадений нет. Проверьте отчёт.')
     except Cancelled:
         state.update(stage='review' if state['ready'] else 'start',message='Остановлено. Уже добавленные песни сохранены.')
     except Exception as exc:
         text=str(exc)
-        if 'CERTIFICATE' in text or 'SSL' in text:
+        if isinstance(exc,ChannelError):
+            text=str(exc)
+        elif 'CERTIFICATE' in text or 'SSL' in text:
             text='Не удалось проверить сертификат. Проверьте дату и обновления Windows или попробуйте другую сеть.'
         elif isinstance(exc,PermissionError):
             text='Закройте report.csv и повторите попытку.'
@@ -140,9 +199,10 @@ def work(action, data):
         elif state['stage']=='write' and isinstance(exc, RuntimeError) and str(exc).startswith('Не удалось подтвердить владельца'):
             text='Плейлист из прошлой версии принадлежит другому каналу или недоступен. Войдите в первоначальный канал.'
         elif state['stage']=='write':
-            text='Запись прервалась. Проверьте интернет и повторите вход в тот же канал. Уже добавленные песни будут сверены.'
+            reason=next((str(code) for code in (401,403,429,500,503) if str(code) in text),type(exc).__name__)
+            text=f'Запись прервалась ({reason}). Проверьте подключение к YouTube Music. Повторите вход в тот же канал. Уже добавленные песни будут сверены.'
         elif state['stage']=='confirm':
-            text='Не удалось проверить канал. Убедитесь, что у вас есть канал YouTube, и повторите вход.'
+            text='Не удалось прочитать ответ YouTube. Повторите вход. Код ошибки: '+type(exc).__name__
         elif action in ('videos','apply') and not isinstance(exc,ValueError):
             text='Ошибка Google или YouTube Music. Проверьте тип клиента, тестового пользователя и подтверждение входа. Повторите позже. ('+type(exc).__name__+')'
         elif not isinstance(exc, ValueError):
