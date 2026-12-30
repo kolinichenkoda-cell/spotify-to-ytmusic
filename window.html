@@ -8,7 +8,7 @@ nav{justify-content:space-between;gap:6px;margin-bottom:15px}nav div{color:var(-
 article{display:grid;grid-template-columns:31% 1fr;min-height:465px;border-radius:26px;background:#242428;overflow:hidden}
 aside{background:linear-gradient(140deg,#d9caff,#a38af6);position:relative;color:#211b36;padding:30px 22px;isolation:isolate;overflow:hidden}
 aside:before{content:'';position:absolute;width:400px;height:400px;border-radius:50%;background:repeating-radial-gradient(#272431 0 4px,#393444 5px 6px);bottom:-112px;left:-50px;z-index:-1}
-aside img{width:99%;position:absolute;bottom:10px;left:0;transform:rotate(-5deg);filter:drop-shadow(3px 10px 0 #18141f44)}
+.portrait{width:99%;position:absolute;bottom:10px;left:0;transform:rotate(-5deg);filter:drop-shadow(3px 10px 0 #18141f44)}
 aside b{font:800 12px/1.4 Arial;letter-spacing:2px}aside p{font-size:23px;line-height:1.18;font-weight:750;letter-spacing:-.6px;color:inherit;margin:14px 0 0}
 section{padding:clamp(22px,4vw,44px);min-width:0}h1{font-size:clamp(25px,3vw,34px);line-height:1.12;letter-spacing:-1px;margin:0 0 16px}p,small,footer{color:var(--muted)}p{margin:0 0 20px}footer{font-size:13px;text-align:center;margin-top:18px}
 button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}button,.btn{background:#39393f;color:#fff;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}button:hover,.btn:hover{filter:brightness(1.13)}button:disabled{opacity:.48;cursor:default}.go{background:var(--acid);color:var(--ink)}.wide{width:100%;text-align:center}input{width:100%;background:#161619;color:#fff;border:1px solid #56565d;margin:7px 0 12px}input:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--acid);outline-offset:2px}label{font-weight:600;font-size:14px}a{color:var(--acid)}.quiet{font-size:14px;padding:9px 12px}details{margin-top:18px}summary{cursor:pointer;color:#d7caff;padding:6px 0}
@@ -16,14 +16,17 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 [hidden]{display:none!important}.row{margin-top:14px}.stats{margin:12px 0}.stats div{flex:1;font-size:13px;color:#c7c6cd}.stats b{display:block;font-size:26px;color:var(--acid)}
 #sample{max-height:165px;overflow:auto;font-size:14px}#sample div{padding:7px 0;border-top:1px solid #45454a;overflow-wrap:anywhere}
 #links a{display:block;padding:8px}#guide{background:#323238;border-radius:12px;padding:16px;margin:12px 0}#guide p{color:white;margin:6px 0}#guide small{display:block}#report{display:inline-block;margin:12px 0}#wait{white-space:pre-line}#name{overflow-wrap:anywhere}#sound{font-size:14px;border-radius:24px}#sound[aria-pressed=true]{color:var(--acid)}
-@media(max-width:730px){article{display:block}aside{height:124px;padding:18px;width:100%}aside img{width:119px;left:auto;right:6px;bottom:0}aside p{font-size:17px;margin-top:4px;width:62%}aside:before{left:auto;right:-105px;bottom:-270px}nav div{font-size:12px}header strong{font-size:19px}#sound{padding:9px}main{padding-top:14px}}
+@media(max-width:730px){article{display:block}aside{height:124px;padding:18px;width:100%}.portrait{width:119px;left:auto;right:6px;bottom:0}aside p{font-size:17px;margin-top:4px;width:62%}aside:before{left:auto;right:-105px;bottom:-270px}nav div{font-size:12px}header strong{font-size:19px}#sound{padding:9px}main{padding-top:14px}}
 .toggles{display:flex;flex-wrap:wrap;gap:7px}.toggles button{font-size:14px;border-radius:24px;padding:10px 14px}.toggles button[aria-pressed=true]{color:var(--acid)}
+.portrait img{display:block;width:100%}#nose{position:absolute;left:54.5%;top:53%;transform:translate(-50%,-50%);width:17%;aspect-ratio:1;padding:0;border-radius:50%;background:radial-gradient(circle at 31% 25%,#fff 0%,#ff867f 10%,#ff2529 28%,#d30520 64%,#840016 93%);box-shadow:0 4px 6px #35021883;transition:transform .1s}
+#nose:hover{transform:translate(-50%,-50%) scale(1.12)}#nose:active{transform:translate(-50%,-50%) scale(1.13,.7)}
+#clips{max-height:140px;overflow:auto}#clips a{display:block;padding:5px 0}#videoInfo{margin:10px 0}#videoInfo p{margin:8px 0}
 </style>
 <main>
 <header><strong><span>♫</span>Playlist Move</strong><div class="toggles"><button id="music" aria-pressed="true">♫ Музыка вкл.</button><button id="sound" aria-pressed="true">Эффекты вкл.</button></div></header>
 <nav><div>01 Музыка</div><div>02 Проверка</div><div>03 Google</div><div>04 Перенос</div></nav>
 <article>
-<aside><b>DJ ВАДИМ</b><p id="joke">Чемодан не нужен. Берём только треки.</p><img src="dj.png" alt="Вадим в наушниках"></aside>
+<aside><b>DJ ВАДИМ</b><p id="joke">Чемодан не нужен. Берём только треки.</p><div class="portrait"><img src="dj.png" alt="Вадим в наушниках"><button id="nose" title="Пип-пип!" aria-label="Посигналить носом"></button></div></aside>
 <section>
 <h1 id="title">Откуда берём музыку?</h1>
 <div role="status" id="msg" hidden></div><div role="alert" id="warn" hidden></div>
@@ -46,12 +49,13 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 <div class="stats"><div><b id="hits"></b>К переносу</div><div><b id="missing"></b>Пропуски</div><div><b id="repeats"></b>Повторы</div></div>
 <small>Сверьте первые совпадения. Версии песен могут отличаться. Пропуски и повторы не добавятся.</small>
 <div id="sample"></div><a id="report" href="report.csv" download="report.csv">Скачать полный отчёт CSV</a>
+<div id="videoInfo"><p id="quota" hidden>YouTube ограничил поиск. Проверьте квоту и доступ к YouTube Data API. Результаты сохранены.</p><details id="clipList"><summary id="clipTitle"></summary><p>Проверьте видео перед переносом. Некоторые ролики могут быть доступны только на обычном YouTube.</p><div id="clips"></div></details></div>
 <div id="rest"><p>Повторный поиск проверит только пропуски. Возможны другие издания песен. Проверьте результат в CSV.</p>
-<div class="row"><button id="retry">Искать пропуски ещё раз</button><a href="remaining.html" download="remaining.html">Список для ручного поиска</a></div></div>
+<div class="row"><button id="findVideos">Искать на YouTube</button><button id="retry">Искать пропуски ещё раз</button><a href="remaining.html" download="remaining.html">Список для ручного поиска</a></div></div>
 <div class="row"><button class="go" id="approve">Всё верно, дальше →</button><button id="reset">Другой список</button></div>
 </div>
-<div hidden id="auth">
-<p>Для записи в YouTube Music нужен файл клиента Google. Если он уже есть, выберите его ниже.</p>
+<div hidden id="auth"><p id="purpose"></p>
+<p>Для доступа к YouTube нужен файл клиента Google. Если он уже есть, выберите его ниже.</p>
 <div id="guide"><small id="part"></small><p id="instruction"></p><a id="cloud" target="_blank" rel="noreferrer">Открыть Google Cloud ↗</a><div class="row"><button class="quiet" id="prev">Назад</button><button class="quiet" id="more">Готово, дальше →</button></div></div>
 <label for="client">Файл клиента Google (.json)</label><input id="client" type="file" accept=".json">
 <small>Вы даёте приложению право управлять YouTube. Секрет клиента используется локально. Никому не отправляйте файл.</small>
@@ -63,6 +67,21 @@ button,input,.btn{font:inherit;border-radius:12px;padding:12px 17px;border:0}but
 <script>
 const $=id=>document.getElementById(id)
 let step='',state={},busy=false,client=null,last='',loaded=false,seq=0
+let horn
+$('nose').onclick=()=>{
+ if(!enabled)return warn('Чтобы нос запищал, включите эффекты вверху.')
+ horn ||= new AudioContext()
+ horn.resume()
+ const t=horn.currentTime
+ for(const [offset,hz] of [[0,780],[.115,1020]]){
+  const osc=horn.createOscillator(),amp=horn.createGain(),a=t+offset
+  osc.type='triangle'
+  osc.frequency.setValueAtTime(hz,a)
+  osc.frequency.exponentialRampToValueAtTime(hz*.68,a+.105)
+  amp.gain.setValueAtTime(0,a);amp.gain.linearRampToValueAtTime(.26,a+.012);amp.gain.linearRampToValueAtTime(0,a+.115)
+  osc.connect(amp).connect(horn.destination);osc.start(a);osc.stop(a+.12)
+ }
+}
 const sound=new Audio('effect.wav')
 const music=new Audio('circus.ogg')
 music.loop=true
@@ -119,7 +138,7 @@ function render(s){
  $('resume').hidden=!s.saved
  $('bar').hidden=!!s.wait
  if(s.percent)$('bar').value=s.percent;else $('bar').removeAttribute('value')
- $('hint').textContent=s.wait?'':st==='search'?'Для большой библиотеки это может занять десятки минут. Результаты сохраняются.':st==='source'?'Если откроется Edge, дождитесь загрузки списка и вернитесь сюда.':'Дождитесь окончания операции.'
+ $('hint').textContent=s.wait?'':st==='search'&&task==='videos'?'Проверяем музыкальные видео. Дождитесь отчёта.':st==='search'?'Для большой библиотеки это может занять десятки минут. Результаты сохраняются.':st==='source'?'Если откроется Edge, дождитесь загрузки списка и вернитесь сюда.':'Дождитесь окончания операции.'
  $('wait').hidden=!s.wait;$('prompt').textContent=s.wait
  $('login').hidden=!s.google;if(s.google)$('login').href=s.google
  $('next').textContent=st==='confirm'?'Да, перенести в этот канал':st==='auth'?'Я подтвердил вход':'Список открыт, продолжить'
@@ -129,6 +148,13 @@ function render(s){
  for(const k of ['hits','missing','repeats'])$(k).textContent=s[k]
  $('approve').disabled=!s.ready
  $('rest').hidden=!s.missing
+ $('quota').hidden=!s.limited
+ const clips=s.videos||[]
+ $('clipList').hidden=!clips.length
+ $('clipTitle').textContent='Из них видео YouTube: '+clips.length+' · проверить'
+ if($('clips').dataset.rev!==JSON.stringify(clips)){
+ $('clips').dataset.rev=JSON.stringify(clips)
+ $('clips').replaceChildren(...clips.map(([artist,title,url])=>{const a=document.createElement('a');a.href=url.replace('music.youtube.com','www.youtube.com');a.target='_blank';a.rel='noreferrer';a.textContent=artist+' — '+title;return a}))}
  if($('sample').dataset.rev!==JSON.stringify(s.sample)){
  $('sample').dataset.rev=JSON.stringify(s.sample)
  $('sample').replaceChildren(...s.sample.map(row=>{let d=document.createElement('div');d.textContent=row.join(' · ');return d}))}}
@@ -154,7 +180,15 @@ $('archive').onchange=e=>{let f=e.target.files[0];if(!f)return;e.target.value=''
  if(!/\.zip$/i.test(f.name)||f.size>70000000||!f.size)return warn('Нужен непустой ZIP Spotify до 70 МБ.')
  play();let reader=new FileReader();reader.onerror=()=>warn('Не удалось прочитать файл. Скачайте его на компьютер.');reader.onload=()=>send('scan',{archive:reader.result.split(',')[1]});reader.readAsDataURL(f)}
 function change(k){step=k;warn();render(state)}
-$('approve').onclick=()=>change('auth')
+let task='apply'
+function auth(action){
+ task=action
+ $('purpose').textContent=task==='videos'?'Поиск только по пропускам через YouTube Data API. Действует дневная квота. Плейлисты пока не изменятся.':'После входа проверьте канал и подтвердите перенос.'
+ $('apply').textContent=task==='videos'?'Войти и искать видео →':'Войти в Google →'
+ change('auth')
+}
+$('approve').onclick=()=>auth('apply')
+$('findVideos').onclick=()=>auth('videos')
 $('back').onclick=()=>change('review')
 $('again').onclick=$('reset').onclick=()=>{client=null;$('apply').disabled=true;$('client').value='';$('url').value='';change('start')}
 $('client').onchange=async e=>{
@@ -165,7 +199,7 @@ $('client').onchange=async e=>{
  if(!cfg?.client_id?.endsWith('.apps.googleusercontent.com')||!cfg.client_secret)throw Error()
  client={installed:{client_id:cfg.client_id,client_secret:cfg.client_secret}};$('apply').disabled=false}
  catch{warn('Этот файл не подходит. Скачайте JSON клиента типа TVs and Limited Input devices из Google Cloud.');e.target.value=''}}
-$('apply').onclick=()=>{if(client)send('apply',{client})}
+$('apply').onclick=()=>{if(client)send(task,{client})}
 $('next').onclick=()=>send('continue',{ticket:state.ticket})
 $('retry').onclick=()=>{play();send('retry')}
 $('resume').onclick=()=>{play();send('resume')}

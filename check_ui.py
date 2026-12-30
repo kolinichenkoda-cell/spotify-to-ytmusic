@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  d.transfer.connect=lambda write:api
  d.youtube=lambda client:api
  file=io.BytesIO()
- with zipfile.ZipFile(file,'w') as z:z.writestr('YourLibrary.json',json.dumps({'tracks':[{'track':'Test','artist':'Singer'},{'track':'More - Remastered 2011','artist':'Singer'}]}))
+ with zipfile.ZipFile(file,'w') as z:z.writestr('YourLibrary.json',json.dumps({'tracks':[{'track':'Test','artist':'Singer'},{'track':'More - Remastered 2011','artist':'Singer'},{'track':'Video','artist':'Singer'}]}))
  browser=p.chromium.launch(executable_path='/usr/bin/chromium')
  page=browser.new_page()
  page.set_default_timeout(6000)
@@ -40,7 +40,9 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.set_viewport_size(dict(width=390,height=740))
  assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
  page.set_viewport_size(dict(width=1060,height=810))
- page.screenshot(path='/tmp/panel.png')
+ page.click('#nose')
+ page.wait_for_function("horn && horn.state==='running'")
+ page.screenshot(path='/tmp/panel23.png')
  page.locator('#archive').set_input_files(dict(name='broken.zip',mimeType='application/zip',buffer=b'not a zip'))
  page.wait_for_function('state.error && !state.busy')
  assert not api.search.called
@@ -50,19 +52,26 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.locator('#archive').set_input_files(dict(name='music.zip',mimeType='application/zip',buffer=file.getvalue()))
  page.locator('#report').wait_for()
  assert page.inner_text('#hits')=='1'
- assert page.inner_text('#missing')=='1'
+ assert page.inner_text('#missing')=='2'
  with page.expect_download() as download:
   page.click('#rest a')
  assert 'More - Remastered' in download.value.path().read_text()
  api.search.return_value=[{'title':'More','artists':[{'name':'Singer'}],'videoId':'new'}]
  page.click('#retry')
  page.wait_for_function('state.hits===2 && !state.busy')
- assert page.inner_text('#missing')=='0'
- assert api.search.call_count==3
- page.click('#approve')
+ assert page.inner_text('#missing')=='1'
+ assert api.search.call_count==5
+ page.click('#findVideos')
  page.locator('#client').set_input_files(dict(name='bad.json',mimeType='application/json',buffer=b'{}'))
  assert page.is_disabled('#apply')
  page.locator('#client').set_input_files(dict(name='client.json',mimeType='application/json',buffer=b'{"installed":{"client_id":"xyz.apps.googleusercontent.com","client_secret":"fake"}}'))
+ d.transfer.youtube_search=Mock(return_value='abcdefghijk')
+ page.click('#apply')
+ page.wait_for_function('state.hits===3 && !state.busy')
+ d.transfer.youtube_search.assert_called_once_with(api,'Video','Singer')
+ assert page.locator('#clips a').count()==1
+ api.create_playlist.assert_not_called()
+ page.click('#approve')
  page.click('#apply')
  page.locator('#next').wait_for()
  assert 'Test Channel' in page.inner_text('#prompt')
@@ -75,7 +84,7 @@ with tempfile.TemporaryDirectory() as home, sync_playwright() as p:
  page.locator('#next').wait_for()
  page.locator('#next').dblclick()
  page.locator('#links a').wait_for()
- api.add_playlist_items.assert_called_once_with('test',['valid','new'])
+ api.add_playlist_items.assert_called_once_with('test',['valid','new','abcdefghijk'])
  api.create_playlist.assert_called_once()
  page.click('#again')
  assert page.is_visible('#scan')

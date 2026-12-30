@@ -77,6 +77,40 @@ def match(api, title, artist, expanded=False):
     return choose(results, title, artist, expanded)
 
 
+def video_match(items, title, artist):
+    import html
+    target = norm(base_title(title))
+    for item in items:
+        ident = item.get('id', {}).get('videoId', '')
+        meta = item.get('snippet', {})
+        if not re.fullmatch(r'[\w-]{11}', ident, re.ASCII) or meta.get('liveBroadcastContent','none') != 'none':
+            continue
+        channel = html.unescape(meta.get('channelTitle', ''))
+        channel = re.sub(r'(?i)(?:\s*-\s*topic|vevo)$', '', channel)
+        if not (artist_keys(channel) & artist_keys(artist)):
+            continue
+        name = html.unescape(meta.get('title', ''))
+        name = re.sub(r'(?i)\s*[\[(](?:official\s+)?(?:music video|video|audio|lyric video|visualizer)[\])]\s*$', '', name)
+        parts = re.split(r'\s+[-–—]\s+', name, maxsplit=1)
+        if len(parts)==2 and artist_keys(parts[0]) & artist_keys(artist):
+            name = parts[1]
+        if norm(base_title(name)) == target:
+            return ident
+    return ''
+
+
+def youtube_search(api, title, artist):
+    import requests
+    response = requests.get('https://www.googleapis.com/youtube/v3/search',
+        headers={'Authorization':api.headers['authorization']},
+        params=dict(part='snippet',type='video',videoCategoryId='10',maxResults=10,
+                    q=artist+' '+base_title(title)),timeout=20,allow_redirects=False)
+    if response.status_code in (403,429):
+        return None
+    response.raise_for_status()
+    return video_match(response.json()['items'],title,artist)
+
+
 def connect(write):
     from ytmusicapi import YTMusic, OAuthCredentials, setup_oauth
     if not write:
@@ -115,11 +149,13 @@ def upload(api, db, key, name, ids, log=print):
 def safe(value):
     return "'" + value if value and value.lstrip().startswith(('=', '+', '-', '@')) else value
 
-def run(api, groups, write, log=print, account=None, preserve_report=False, retry=False):
+def run(api, groups, write, log=print, account=None, preserve_report=False, retry=False, videos=False):
+    limited=False
     searched = set()
     db = sqlite3.connect('progress.db', isolation_level=None)
     try:
-        db.executescript('CREATE TABLE IF NOT EXISTS songs(k TEXT PRIMARY KEY,v TEXT);'
+        db.executescript('CREATE TABLE IF NOT EXISTS videos(k TEXT PRIMARY KEY,v TEXT);'
+                         'CREATE TABLE IF NOT EXISTS songs(k TEXT PRIMARY KEY,v TEXT);'
                      'CREATE TABLE IF NOT EXISTS lists(k TEXT PRIMARY KEY,pid TEXT);')
         with open(os.devnull if preserve_report else 'report.csv', 'w', encoding='utf-8-sig', newline='') as out:
             report = csv.writer(out, delimiter=';')
@@ -142,9 +178,24 @@ def run(api, groups, write, log=print, account=None, preserve_report=False, retr
                             searched.add(k)
                             db.execute('INSERT OR REPLACE INTO songs VALUES (?,?)', (k, vid))
                             time.sleep(0.6)
+                        source = 'Найдено'
+                        if not vid:
+                            cached = db.execute('SELECT v FROM videos WHERE k=?',(k,)).fetchone()
+                            if cached:
+                                vid = cached[0]
+                            elif videos and not limited:
+                                log('YouTube', n, '/', len(tracks))
+                                video = youtube_search(api,title,artist)
+                                if video is None:
+                                    limited=True
+                                else:
+                                    vid=video
+                                    db.execute('INSERT OR REPLACE INTO videos VALUES (?,?)',(k,vid))
+                                    time.sleep(0.4)
+                            source = 'Видео YouTube'
                         status = 'Проверить вручную'
                         if vid:
-                            status = 'Повтор' if vid in ids else 'Найдено'
+                            status = 'Повтор' if vid in ids else source
                             ids[vid] = None
                     report.writerow([safe(name), safe(title), safe(artist), status,
                                      'https://music.youtube.com/watch?v='+vid if vid else ''])
@@ -170,6 +221,7 @@ def run(api, groups, write, log=print, account=None, preserve_report=False, retr
                                 db.execute('UPDATE lists SET k=? WHERE k=?', (scoped,key))
                             key = scoped
                         upload(api, db, key, name[:125]+suffix, values[start:start+4000], log)
+        return limited
     finally:
         db.close()
 

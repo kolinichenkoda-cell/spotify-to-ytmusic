@@ -92,23 +92,27 @@ def work(action, data):
                 raise ValueError('Нет треков. Выберите архив данных аккаунта Spotify или другую ссылку.')
             shutil.copyfile(path,'last'+path.suffix)
             Path('last.type').write_text(path.suffix)
-        if action in ('scan','resume','retry'):
+        if action in ('scan','resume','retry','videos'):
             if action in ('resume','retry'):
                 state.update(ready=False,report=False,links=[])
                 suffix = Path('last.type').read_text()
                 if suffix not in ('.zip','.json'):
                     raise ValueError('Не удалось прочитать сохранённый список.')
                 groups = list(transfer.playlists(Path('last'+suffix)))
+            api = youtube(data['client']) if action=='videos' else transfer.connect(False)
             state.update(percent=0,stage='search',total=sum(len(t) for _,t in groups),
                          title=groups[0][0] if len(groups)==1 else f'Плейлистов: {len(groups)}')
-            log('Ищу песни в YouTube Music…')
-            transfer.run(transfer.connect(False),groups,False,log,retry=action=='retry')
+            log('Ищу музыкальные видео на YouTube…' if action=='videos' else 'Ищу песни в YouTube Music…')
+            limited = transfer.run(api,groups,False,log,retry=action=='retry',videos=action=='videos')
             import csv
             with open('report.csv',encoding='utf-8-sig',newline='') as f:
                 rows=list(csv.DictReader(f,delimiter=';'))
-            hits=sum(row['Поиск']=='Найдено' for row in rows)
+            clips=[row for row in rows if row['Поиск']=='Видео YouTube']
+            hits=sum(row['Поиск']=='Найдено' for row in rows)+len(clips)
             repeats=sum(row['Поиск']=='Повтор' for row in rows)
             state.update(ready=hits>0,report=True,percent=100,stage='review',hits=hits,repeats=repeats,
+                         videos=[[r['Исполнитель'],r['Трек'],r['YouTube Music']] for r in clips],
+                         limited=limited,
                          missing=len(rows)-hits-repeats,sample=[list(row.values())[1:4] for row in rows[:8]],
                          message='Поиск завершён.' if hits else 'Совпадений нет. Проверьте отчёт и выберите другой список.')
         elif action=='apply':
@@ -139,7 +143,7 @@ def work(action, data):
             text='Запись прервалась. Проверьте интернет и повторите вход в тот же канал. Уже добавленные песни будут сверены.'
         elif state['stage']=='confirm':
             text='Не удалось проверить канал. Убедитесь, что у вас есть канал YouTube, и повторите вход.'
-        elif action=='apply' and not isinstance(exc,ValueError):
+        elif action in ('videos','apply') and not isinstance(exc,ValueError):
             text='Ошибка Google или YouTube Music. Проверьте тип клиента, тестового пользователя и подтверждение входа. Повторите позже. ('+type(exc).__name__+')'
         elif not isinstance(exc, ValueError):
             text='Проверьте подключение, наличие Microsoft Edge и доступ к плейлисту. Можно выбрать ZIP Spotify. ('+type(exc).__name__+')'
@@ -206,14 +210,14 @@ class Handler(BaseHTTPRequestHandler):
             elif action=='stop':
                 stop.set()
                 state['message']='Завершаю текущий запрос…'
-            elif not state['busy'] and (action in ('scan','resume') or action=='retry' and state['report'] and state['missing'] or action=='apply' and state['ready']):
-                if action=='apply':
+            elif not state['busy'] and (action in ('scan','resume') or action in ('retry','videos') and state['report'] and state['missing'] or action=='apply' and state['ready']):
+                if action in ('videos','apply'):
                     cfg=data.get('client',{}).get('installed',{})
                     if not cfg.get('client_id') or not cfg.get('client_secret'):
                         return self.send_error(400)
-                else:
+                if action!='apply':
                     state.update(ready=False,report=False,links=[],hits=0)
-                state['stage']='auth' if action=='apply' else 'source'
+                state['stage']='auth' if action in ('apply','videos') else 'source'
                 stop.clear()
                 state.update(busy=True,error=False,percent=0,message='Подключаюсь…')
                 threading.Thread(target=work,args=(action,data),daemon=True).start()
